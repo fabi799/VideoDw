@@ -1,0 +1,625 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Windows;
+using Microsoft.Win32;
+using VideoDw.Core.Models;
+using VideoDw.Core.Services;
+
+namespace VideoDw.ViewModels;
+
+public sealed class MainViewModel : ObservableObject
+{
+    private const int MaxLogLines = 1500;
+
+    private readonly SettingsService _settingsService;
+    private readonly BinaryExtractor _binaryExtractor;
+    private readonly Queue<string> _logBuffer = new();
+    private readonly object _logLock = new();
+    private readonly object _queueLock = new();
+
+    private ExtractedBinariesInfo? _binaries;
+    private int _runningCount;
+    private bool _isInitializing = true;
+    private bool _isUpdatingYtDlp;
+
+    private string _urlsInput = string.Empty;
+    private DownloadFormat _selectedFormat = DownloadFormat.Mp4;
+    private bool _isClipEnabled;
+    private string _clipStartText = string.Empty;
+    private string _clipEndText = string.Empty;
+    private string _validationError = string.Empty;
+
+    private string _outputDirectory = AppSettings.GetDefaultOutputDirectory();
+    private int _maxConcurrency = AppSettings.DefaultConcurrency;
+
+    private string _ytDlpVersion = "...";
+    private string _statusBanner = "Preparando binarios embebidos...";
+    private string _logText = string.Empty;
+
+    public MainViewModel()
+    {
+        _settingsService = new SettingsService();
+        _binaryExtractor = new BinaryExtractor(Assembly.GetExecutingAssembly());
+
+        var settings = _settingsService.Load();
+        _outputDirectory = settings.OutputDirectory;
+        _maxConcurrency = settings.MaxConcurrency;
+        SettingsService.EnsureOutputDirectoryExists(_outputDirectory);
+
+        AddDownloadsCommand = new RelayCommand(AddDownloads, () => !IsInitializing);
+        ChooseFolderCommand = new RelayCommand(ChooseFolder);
+        OpenOutputFolderCommand = new RelayCommand(OpenOutputFolder);
+        ClearCompletedCommand = new RelayCommand(ClearCompleted, () => Downloads.Any(d => !d.IsActive));
+        UpdateYtDlpCommand = new AsyncRelayCommand(UpdateYtDlpAsync, CanUpdateYtDlp);
+        ClearLogsCommand = new RelayCommand(ClearLogs);
+        CopyLogsCommand = new RelayCommand(CopyLogs);
+    }
+
+    public ObservableCollection<DownloadItemViewModel> Downloads { get; } = [];
+    public IReadOnlyList<int> ConcurrencyOptions { get; } = [1, 2, 3, 4];
+
+    public string UrlsInput
+    {
+        get => _urlsInput;
+        set
+        {
+            if (SetProperty(ref _urlsInput, value) && !string.IsNullOrEmpty(ValidationError))
+            {
+                ValidationError = string.Empty;
+            }
+        }
+    }
+
+    public DownloadFormat SelectedFormat
+    {
+        get => _selectedFormat;
+        set => SetProperty(ref _selectedFormat, value);
+    }
+
+    public bool IsClipEnabled
+    {
+        get => _isClipEnabled;
+        set
+        {
+            if (SetProperty(ref _isClipEnabled, value) && !value)
+            {
+                ValidationError = string.Empty;
+            }
+        }
+    }
+
+    public string ClipStartText
+    {
+        get => _clipStartText;
+        set
+        {
+            if (SetProperty(ref _clipStartText, value) && !string.IsNullOrEmpty(ValidationError))
+            {
+                ValidationError = string.Empty;
+            }
+        }
+    }
+
+    public string ClipEndText
+    {
+        get => _clipEndText;
+        set
+        {
+            if (SetProperty(ref _clipEndText, value) && !string.IsNullOrEmpty(ValidationError))
+            {
+                ValidationError = string.Empty;
+            }
+        }
+    }
+
+    public string ValidationError
+    {
+        get => _validationError;
+        set => SetProperty(ref _validationError, value);
+    }
+
+    public string OutputDirectory
+    {
+        get => _outputDirectory;
+        set
+        {
+            if (SetProperty(ref _outputDirectory, value))
+            {
+                SaveSettings();
+            }
+        }
+    }
+
+    public int MaxConcurrency
+    {
+        get => _maxConcurrency;
+        set
+        {
+            var clamped = Math.Clamp(value, AppSettings.MinConcurrency, AppSettings.MaxConcurrencyLimit);
+            if (SetProperty(ref _maxConcurrency, clamped))
+            {
+                SaveSettings();
+                PumpQueue();
+            }
+        }
+    }
+
+    public bool IsInitializing
+    {
+        get => _isInitializing;
+        private set
+        {
+            if (SetProperty(ref _isInitializing, value))
+            {
+                AddDownloadsCommand.RaiseCanExecuteChanged();
+                UpdateYtDlpCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsUpdatingYtDlp
+    {
+        get => _isUpdatingYtDlp;
+        private set
+        {
+            if (SetProperty(ref _isUpdatingYtDlp, value))
+            {
+                UpdateYtDlpCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string YtDlpVersion
+    {
+        get => _ytDlpVersion;
+        private set => SetProperty(ref _ytDlpVersion, value);
+    }
+
+    public string StatusBanner
+    {
+        get => _statusBanner;
+        private set => SetProperty(ref _statusBanner, value);
+    }
+
+    public string LogText
+    {
+        get => _logText;
+        private set => SetProperty(ref _logText, value);
+    }
+
+    public int ActiveCount => Downloads.Count(d => d.IsActive);
+    public int CompletedCount => Downloads.Count(d => d.Status == DownloadStatus.Completed);
+    public bool HasActiveDownloads => ActiveCount > 0;
+
+    public RelayCommand AddDownloadsCommand { get; }
+    public RelayCommand ChooseFolderCommand { get; }
+    public RelayCommand OpenOutputFolderCommand { get; }
+    public RelayCommand ClearCompletedCommand { get; }
+    public AsyncRelayCommand UpdateYtDlpCommand { get; }
+    public RelayCommand ClearLogsCommand { get; }
+    public RelayCommand CopyLogsCommand { get; }
+
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            var progress = new Progress<string>(msg =>
+            {
+                StatusBanner = msg;
+                AppendLog($"[init] {msg}");
+            });
+
+            _binaries = await _binaryExtractor.EnsureExtractedAsync(progress);
+            AppendLog($"[init] Binarios listos en: {_binaries.BinDirectory}");
+
+            YtDlpVersion = await YtDlpUpdater.GetVersionAsync(_binaries.YtDlpPath);
+            AppendLog($"[init] yt-dlp versión {YtDlpVersion}");
+            StatusBanner = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Error preparando binarios: {ex.Message}";
+            AppendLog($"[error] {ex}");
+        }
+        finally
+        {
+            IsInitializing = false;
+            PumpQueue();
+        }
+    }
+
+    private void AddDownloads()
+    {
+        ValidationError = string.Empty;
+
+        var urls = UrlParser.ParseUrls(UrlsInput);
+        if (urls.Count == 0)
+        {
+            ValidationError = "Pega al menos una URL de YouTube.";
+            return;
+        }
+
+        var invalid = urls.FirstOrDefault(u => !UrlParser.IsValidHttpUrl(u));
+        if (invalid is not null)
+        {
+            ValidationError = $"URL no válida: {invalid}";
+            return;
+        }
+
+        TimeRange? range = null;
+        if (IsClipEnabled)
+        {
+            if (!TimeRangeParser.TryParse(ClipStartText, ClipEndText, out range, out var rangeError))
+            {
+                ValidationError = rangeError ?? "Intervalo de recorte no válido.";
+                return;
+            }
+        }
+
+        try
+        {
+            SettingsService.EnsureOutputDirectoryExists(OutputDirectory);
+        }
+        catch (Exception ex)
+        {
+            ValidationError = $"No se pudo crear la carpeta de destino: {ex.Message}";
+            return;
+        }
+
+        foreach (var url in urls)
+        {
+            var req = new DownloadRequest(url, SelectedFormat, OutputDirectory, range);
+            var item = new DownloadItemViewModel(req, CancelItem, RetryItem, RemoveItem);
+            Downloads.Insert(0, item);
+        }
+
+        UrlsInput = string.Empty;
+        RefreshQueueCounters();
+        PumpQueue();
+    }
+
+    private void PumpQueue()
+    {
+        if (IsInitializing || _binaries is null)
+        {
+            return;
+        }
+
+        List<DownloadItemViewModel> toStart = [];
+        lock (_queueLock)
+        {
+            while (_runningCount < MaxConcurrency)
+            {
+                var next = Downloads.LastOrDefault(d => d.Status == DownloadStatus.Queued);
+                if (next is null)
+                {
+                    break;
+                }
+
+                next.Status = DownloadStatus.Downloading;
+                next.IsIndeterminate = next.HasClip;
+                next.Cancellation = new CancellationTokenSource();
+                _runningCount++;
+                toStart.Add(next);
+            }
+        }
+
+        if (toStart.Count > 0)
+        {
+            RefreshQueueCounters();
+            foreach (var item in toStart)
+            {
+                _ = ExecuteDownloadAsync(item);
+            }
+        }
+    }
+
+    private async Task ExecuteDownloadAsync(DownloadItemViewModel item)
+    {
+        var binaries = _binaries!;
+        var cts = item.Cancellation!;
+        string? lastErrorLine = null;
+
+        try
+        {
+            SettingsService.EnsureOutputDirectoryExists(item.Request.OutputDirectory);
+            var args = YtDlpArgumentBuilder.BuildArguments(item.Request, binaries.BinDirectory);
+            AppendLog($"[yt-dlp] Iniciando ({item.FormatBadge}): {item.Url}");
+
+            void HandleLine(string line, bool isError)
+            {
+                AppendLog(line);
+                if (isError && !string.IsNullOrWhiteSpace(line) &&
+                    line.Contains("ERROR:", StringComparison.OrdinalIgnoreCase))
+                {
+                    lastErrorLine = line.Trim();
+                }
+
+                var update = YtDlpProgressParser.ParseLine(line);
+                Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (!string.IsNullOrWhiteSpace(update.Title))
+                    {
+                        item.DisplayTitle = update.Title;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(update.FinalFilePath))
+                    {
+                        item.OutputFilePath = update.FinalFilePath;
+                    }
+
+                    if (update.StatusHint == DownloadStatus.Processing && item.Status == DownloadStatus.Downloading)
+                    {
+                        item.Status = DownloadStatus.Processing;
+                        item.IsIndeterminate = true;
+                        item.SpeedText = string.Empty;
+                        item.EtaText = string.Empty;
+                    }
+
+                    if (update.Percentage.HasValue)
+                    {
+                        item.IsIndeterminate = false;
+                        item.Progress = update.Percentage.Value;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(update.Speed))
+                    {
+                        item.SpeedText = update.Speed;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(update.Eta))
+                    {
+                        item.EtaText = update.Eta;
+                    }
+                });
+            }
+
+            var result = await ProcessTreeRunner.RunAsync(
+                binaries.YtDlpPath,
+                args,
+                onOutputLine: l => HandleLine(l, isError: false),
+                onErrorLine: l => HandleLine(l, isError: true),
+                workingDirectory: item.Request.OutputDirectory,
+                cancellationToken: cts.Token);
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                item.IsIndeterminate = false;
+                if (result.Canceled || cts.IsCancellationRequested)
+                {
+                    item.Status = DownloadStatus.Canceled;
+                }
+                else if (result.ExitCode == 0)
+                {
+                    item.Progress = 100;
+                    item.SpeedText = string.Empty;
+                    item.EtaText = string.Empty;
+                    item.Status = DownloadStatus.Completed;
+                }
+                else
+                {
+                    item.ErrorMessage = string.IsNullOrWhiteSpace(lastErrorLine)
+                        ? $"yt-dlp finalizó con código {result.ExitCode}."
+                        : lastErrorLine;
+                    item.Status = DownloadStatus.Error;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[error] {ex.Message}");
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                item.IsIndeterminate = false;
+                item.ErrorMessage = ex.Message;
+                item.Status = DownloadStatus.Error;
+            });
+        }
+        finally
+        {
+            cts.Dispose();
+            item.Cancellation = null;
+            lock (_queueLock)
+            {
+                _runningCount = Math.Max(0, _runningCount - 1);
+            }
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                RefreshQueueCounters();
+                PumpQueue();
+            });
+        }
+    }
+
+    private void CancelItem(DownloadItemViewModel item)
+    {
+        if (item.Status == DownloadStatus.Queued)
+        {
+            item.Status = DownloadStatus.Canceled;
+            RefreshQueueCounters();
+            return;
+        }
+
+        if (item.Cancellation is { IsCancellationRequested: false })
+        {
+            AppendLog($"[cola] Cancelando: {item.DisplayTitle}");
+            item.Cancellation.Cancel();
+        }
+    }
+
+    private void RetryItem(DownloadItemViewModel item)
+    {
+        item.ResetForRetry();
+        RefreshQueueCounters();
+        PumpQueue();
+    }
+
+    private void RemoveItem(DownloadItemViewModel item)
+    {
+        if (item.IsActive)
+        {
+            CancelItem(item);
+        }
+
+        Downloads.Remove(item);
+        RefreshQueueCounters();
+    }
+
+    private void ClearCompleted()
+    {
+        var toRemove = Downloads
+            .Where(d => d.Status is DownloadStatus.Completed or DownloadStatus.Canceled)
+            .ToList();
+
+        foreach (var item in toRemove)
+        {
+            Downloads.Remove(item);
+        }
+
+        RefreshQueueCounters();
+    }
+
+    private void ChooseFolder()
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Seleccionar carpeta de destino",
+            InitialDirectory = Directory.Exists(OutputDirectory)
+                ? OutputDirectory
+                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        };
+
+        if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+        {
+            OutputDirectory = dialog.FolderName;
+            SettingsService.EnsureOutputDirectoryExists(OutputDirectory);
+        }
+    }
+
+    private void OpenOutputFolder()
+    {
+        try
+        {
+            SettingsService.EnsureOutputDirectoryExists(OutputDirectory);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{OutputDirectory}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ValidationError = $"No se pudo abrir la carpeta: {ex.Message}";
+        }
+    }
+
+    private bool CanUpdateYtDlp() => !IsInitializing && !IsUpdatingYtDlp && !HasActiveDownloads && _binaries is not null;
+
+    private async Task UpdateYtDlpAsync()
+    {
+        if (_binaries is null)
+        {
+            return;
+        }
+
+        IsUpdatingYtDlp = true;
+        StatusBanner = $"Comprobando actualizaciones de yt-dlp (actual: {YtDlpVersion})...";
+        AppendLog($"[yt-dlp -U] Iniciando actualización (versión actual: {YtDlpVersion})...");
+
+        try
+        {
+            var result = await YtDlpUpdater.UpdateAsync(_binaries.YtDlpPath, AppendLog);
+            YtDlpVersion = result.VersionAfter;
+
+            if (result.Success)
+            {
+                StatusBanner = result.VersionBefore.Equals(result.VersionAfter, StringComparison.OrdinalIgnoreCase)
+                    ? $"yt-dlp ya está actualizado ({result.VersionAfter})."
+                    : $"yt-dlp actualizado: {result.VersionBefore} → {result.VersionAfter}.";
+            }
+            else
+            {
+                StatusBanner = $"No se pudo actualizar yt-dlp ({result.VersionBefore}). Revisa el registro técnico.";
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[yt-dlp -U] Error: {ex.Message}");
+            StatusBanner = $"Error al actualizar yt-dlp: {ex.Message}";
+        }
+        finally
+        {
+            IsUpdatingYtDlp = false;
+        }
+    }
+
+    public void CancelAllActive()
+    {
+        foreach (var item in Downloads.Where(d => d.IsActive).ToList())
+        {
+            CancelItem(item);
+        }
+    }
+
+    private void SaveSettings()
+    {
+        _settingsService.Save(new AppSettings
+        {
+            OutputDirectory = OutputDirectory,
+            MaxConcurrency = MaxConcurrency
+        });
+    }
+
+    private void RefreshQueueCounters()
+    {
+        OnPropertyChanged(nameof(ActiveCount));
+        OnPropertyChanged(nameof(CompletedCount));
+        OnPropertyChanged(nameof(HasActiveDownloads));
+        ClearCompletedCommand.RaiseCanExecuteChanged();
+        UpdateYtDlpCommand.RaiseCanExecuteChanged();
+    }
+
+    private void AppendLog(string line)
+    {
+        string snapshot;
+        lock (_logLock)
+        {
+            _logBuffer.Enqueue($"[{DateTime.Now:HH:mm:ss}] {line}");
+            while (_logBuffer.Count > MaxLogLines)
+            {
+                _logBuffer.Dequeue();
+            }
+
+            var sb = new StringBuilder();
+            foreach (var entry in _logBuffer)
+            {
+                sb.AppendLine(entry);
+            }
+            snapshot = sb.ToString();
+        }
+
+        Application.Current?.Dispatcher.BeginInvoke(() => LogText = snapshot);
+    }
+
+    private void ClearLogs()
+    {
+        lock (_logLock)
+        {
+            _logBuffer.Clear();
+        }
+        LogText = string.Empty;
+    }
+
+    private void CopyLogs()
+    {
+        if (!string.IsNullOrEmpty(LogText))
+        {
+            Clipboard.SetText(LogText);
+        }
+    }
+}
