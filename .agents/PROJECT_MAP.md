@@ -24,11 +24,12 @@ VideoDw/
 │   │       ├── UrlParser.cs         # Limpieza multilínea, comillas, espacios y deduplicación
 │   │       ├── TimeRangeParser.cs   # Validación estricta MM:SS / HH:MM:SS y rangos parciales
 │   │       ├── YtDlpArgumentBuilder.cs # Generación exacta de argumentos CLI para yt-dlp
-│   │       ├── YtDlpProgressParser.cs  # Parseo de progreso, título Unicode y post-procesado
-│   │       ├── SettingsService.cs   # Persistencia atómica en %LOCALAPPDATA%\VideoDw\settings.json
-│   │       ├── BinaryExtractor.cs   # Extracción GZip, verificación SHA-256 y preservación de yt-dlp -U
-│   │       ├── ProcessTreeRunner.cs # Ejecución UTF-8 + Job Object + Kill(entireProcessTree: true)
-│   │       └── YtDlpUpdater.cs      # Consulta de versión y ejecución de yt-dlp.exe -U
+│   │       ├── YtDlpProgressParser.cs  # Parseo de progreso, título Unicode y fase Procesando (FFmpeg)
+│   │       ├── YtDlpErrorClassifier.cs # Clasificación de errores de yt-dlp en español + acción recomendada
+│   │       ├── SettingsService.cs      # Persistencia atómica en %LOCALAPPDATA%\VideoDw\settings.json
+│   │       ├── BinaryExtractor.cs      # Extracción, verificación SHA-256 y comparación de versiones yt-dlp
+│   │       ├── ProcessTreeRunner.cs    # Ejecución UTF-8 + Job Object + Kill(entireProcessTree: true)
+│   │       └── YtDlpUpdater.cs         # Consulta de versión y ejecución de yt-dlp.exe -U
 │   └── VideoDw/                     # Aplicación WPF de escritorio (net10.0-windows, win-x64)
 │       ├── App.xaml / App.xaml.cs   # Arranque GUI y modo CLI --extract-only para QA/Sandbox
 │       ├── MainWindow.xaml / .cs    # Interfaz en español, barra de título oscura Win11 y cierre seguro
@@ -48,7 +49,7 @@ VideoDw/
 │   ├── build_release.ps1            # Compila dist/VideoDw.exe único y dist/SHA256SUMS.txt
 │   └── qa_verify.ps1                # Ejecuta xUnit + QA real (MP3, MP4, recorte, paralelo, -U)
 ├── sandbox/
-│   ├── verify_videodw.wsb           # Configuración Windows Sandbox con rutas relativas
+│   ├── run_sandbox.ps1              # Genera .wsb temporal con rutas dinámicas ($PSScriptRoot) y lanza Sandbox
 │   └── sandbox_check.ps1            # Verificación automatizada dentro del Sandbox limpio
 └── .agents/                         # Reglas, workflows, ADRs y mapa del proyecto
 ```

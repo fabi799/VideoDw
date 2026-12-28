@@ -33,7 +33,11 @@ Valida en entorno aislado (`PATH` mínimo + `LOCALAPPDATA` temporal + carpeta de
 - Actualización interna `yt-dlp.exe -U`.
 
 ## 5. Verificación en Windows Sandbox
-En un equipo Windows 10/11 Pro/Enterprise con la característica **Windows Sandbox** habilitada, abrir `sandbox\verify_videodw.wsb` tras ejecutar `scripts\build_release.ps1`.
+En un equipo Windows 10/11 Pro/Enterprise con la característica **Windows Sandbox** habilitada, ejecutar tras compilar `dist\VideoDw.exe`:
+```powershell
+powershell -ExecutionPolicy Bypass -File sandbox\run_sandbox.ps1
+```
+El script resuelve las rutas absolutas con `$PSScriptRoot`, genera un `.wsb` temporal (ignorado en `.gitignore`) y lanza Sandbox automáticamente. Para validar solo la generación del `.wsb` en equipos sin Sandbox: `-GenerateOnly`.
 
 ## 6. Auditoría de portabilidad y actualización de `HANDOFF.md`
 Antes del commit final:

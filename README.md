@@ -33,7 +33,7 @@ VideoDw/
 │   ├── build_release.ps1     # Compila dist/VideoDw.exe único y dist/SHA256SUMS.txt
 │   └── qa_verify.ps1         # Ejecuta xUnit + pruebas reales de descarga y recorte
 ├── sandbox/
-│   ├── verify_videodw.wsb    # Verificación en Windows Sandbox (rutas relativas)
+│   ├── run_sandbox.ps1       # Genera .wsb temporal dinámico ($PSScriptRoot) y lanza Windows Sandbox
 │   └── sandbox_check.ps1     # Script de comprobación dentro del Sandbox
 └── .agents/                  # Reglas, workflows, ADRs y mapa del proyecto
 ```
@@ -69,7 +69,11 @@ El resultado se genera en `dist\VideoDw.exe` junto a `dist\SHA256SUMS.txt`.
 powershell -ExecutionPolicy Bypass -File scripts\qa_verify.ps1
 ```
 
-Para comprobar en un Windows completamente limpio (requiere la característica opcional **Windows Sandbox** habilitada), abre `sandbox\verify_videodw.wsb` después de generar `dist\VideoDw.exe`.
+Para comprobar en un Windows completamente limpio (requiere la característica opcional **Windows Sandbox** habilitada), ejecuta tras generar `dist\VideoDw.exe`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File sandbox\run_sandbox.ps1
+```
 
 ## Cómo continuar el proyecto en otro PC
 
