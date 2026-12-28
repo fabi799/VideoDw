@@ -41,5 +41,13 @@
 - **Motivo:** Elimina errores tipográficos de formato al recortar, soporta rangos parciales intuitivamente con vista previa en tiempo real y ofrece una estética oscura más sobria y elegante.
 
 ## ADR-011: Selector de calidad MP4/MP3 (`VideoQuality` / `AudioQuality`) y reglas `-S res[:H],ext:mp4:m4a`
-- **Decisión:** Añadir `VideoQuality` (`Best`, `P2160`, `P1440`, `P1080`, `P720`, `P480`) y `AudioQuality` (`BestVbr`, `Kbps320`, `Kbps192`, `Kbps128`) en `DownloadRequest` y `AppSettings` (serializados como texto con fallback seguro para `settings.json` antiguos). Para MP4 `Máxima` usar `-f "bv*+ba/b" -S "res,ext:mp4:m4a" --merge-output-format mp4`, y con tope `H` usar `-f "bv*[height<=H]+ba/b[height<=H]/b" -S "res:H,ext:mp4:m4a" --merge-output-format mp4`.
-- **Motivo:** Permite alcanzar 1440p/4K reales en YouTube (donde los streams de mayor resolución suelen servirse en VP9/AV1) priorizando MP4/M4A nativos cuando existen a la misma altura, garantiza respetar el tope seleccionado con fallback automático y conserva la calidad individual de cada tarea añadida a la cola.
+- **Decisión:** Añadir `VideoQuality` (`Best`, `P2160`, `P1440`, `P1080`, `P720`, `P480`) y `AudioQuality` (`BestVbr`, `Kbps320`, `Kbps192`, `Kbps128`) en `DownloadRequest` y `AppSettings` (serializados como texto con fallback seguro para `settings.json` antiguos).
+- **Motivo:** Permite elegir resolución o bitrate por tarea manteniendo la calidad en el nombre de salida (`[1080p]`, `[320k]`, `[Máxima]`).
+
+## ADR-012: Endurecimiento de casos límite en `v1.2.3` (Shorts/H.264+AAC, `--paths temp:`, `MAX_PATH`, directos, playlists y antivirus)
+- **Decisión:**
+  1. Usar `-f "bv*+ba/b"` con `-S "res[:H],vcodec:h264,acodec:aac,ext:mp4:m4a"` en lugar de `height<=H` estricto.
+  2. Aislar temporales por tarea con `--paths "temp:%LOCALAPPDATA%\VideoDw\tmp\<taskId>"` (`TempDirectoryManager`), limpiando en `finally` y al arrancar.
+  3. Añadir `--trim-filenames 150` y `--match-filter "!is_live"` (capturando `does not pass filter` en stdout incluso con código de salida `0`).
+  4. Detectar playlists puras (`/playlist?list=...`) en `UrlParser.IsPurePlaylistUrl`, excepciones `UnauthorizedAccessException`/`Win32Exception` en `YtDlpErrorClassifier.ClassifyException` y valores de enum inválidos en `SafeEnumJsonConverter<T>`.
+- **Motivo:** Evita degradar YouTube Shorts verticales (`1080×1920`), maximiza compatibilidad en reproductores de Windows (H.264 + AAC), elimina colisiones en descargas paralelas del mismo vídeo y ofrece mensajes claros en español ante límites de Windows, directos en emisión, playlists o antivirus.

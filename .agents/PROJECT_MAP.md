@@ -29,6 +29,7 @@ VideoDw/
 │   │       ├── YtDlpProgressParser.cs  # Parseo de progreso, título Unicode y fase Procesando (FFmpeg)
 │   │       ├── YtDlpErrorClassifier.cs # Clasificación de errores de yt-dlp en español + acción recomendada
 │   │       ├── SettingsService.cs      # Persistencia atómica en %LOCALAPPDATA%\VideoDw\settings.json
+│   │       ├── TempDirectoryManager.cs # Carpetas temporales aisladas por tarea en %LOCALAPPDATA%\VideoDw\tmp\
 │   │       ├── BinaryExtractor.cs      # Extracción, verificación SHA-256 y comparación de versiones yt-dlp
 │   │       ├── ProcessTreeRunner.cs    # Ejecución UTF-8 + Job Object + Kill(entireProcessTree: true)
 │   │       └── YtDlpUpdater.cs         # Consulta de versión y ejecución de yt-dlp.exe -U

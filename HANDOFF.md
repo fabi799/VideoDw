@@ -5,10 +5,10 @@
 ## Resumen ejecutivo
 
 - **Proyecto:** VideoDw — aplicación de escritorio para Windows (C# / WPF sobre .NET 10) para descargar vídeos (MP4) y audio (MP3) de YouTube en un **único archivo portable `VideoDw.exe`**, sin instalador ni dependencias externas.
-- **Versión publicada:** `v1.2.2`
+- **Versión publicada:** `v1.2.3`
 - **Repositorio:** `https://github.com/fabi799/VideoDw`
-- **Release oficial:** `https://github.com/fabi799/VideoDw/releases/tag/v1.2.2`
-- **Rama principal:** `main` (tag `v1.2.2`)
+- **Release oficial:** `https://github.com/fabi799/VideoDw/releases/tag/v1.2.3`
+- **Rama principal:** `main` (tag `v1.2.3`)
 - **Fecha de verificación:** `2026-12-28`
 
 ---
@@ -22,7 +22,8 @@
 | `v1.1.0` | `Deno 2.9.10` embebido (fix 403), selector `HH : MM : SS`, tema carbón/esmeralda | `211.579.568 bytes` (`201,78 MB`) |
 | `v1.2.0` | Selector de calidad MP4/MP3 persistente, reglas `-S res,ext:mp4:m4a` y badges por tarea | `211.584.061 bytes` (`201,78 MB`) |
 | `v1.2.1` | Hotfix UI: visualización limpia de `QualityOption.Label` en `DarkComboBox` y foco esmeralda sin borde punteado | `211.584.094 bytes` (`201,78 MB`) |
-| **`v1.2.2`** | **Etiqueta de calidad al final del nombre (`[1080p]`, `[480p]`, `[320k]`, `[Máxima]`) para descargar el mismo vídeo en varias calidades** | **`211.584.134 bytes` (`201,78 MB`)** |
+| `v1.2.2` | Etiqueta de calidad al final del nombre (`[1080p]`, `[480p]`, `[320k]`, `[Máxima]`) para descargar el mismo vídeo en varias calidades | `211.584.134 bytes` (`201,78 MB`) |
+| **`v1.2.3`** | **Shorts verticales + códecs H.264/AAC (`-S`), `--paths temp:<taskId>`, `--trim-filenames 150`, filtro de directos `!is_live`, aviso de playlists puras, detección de antivirus y `SafeEnumJsonConverter`** | **`211.585.156 bytes` (`201,78 MB`)** |
 
 ---
 
@@ -46,23 +47,22 @@
 ## Checklist de verificación y métricas reales (`v1.2.0`)
 
 - [x] **Compilación Release Single-File (`scripts/build_release.ps1`):** `0` errores, `0` advertencias; `dist/` contiene exclusivamente `VideoDw.exe` y `SHA256SUMS.txt`.
-- [x] **Pruebas unitarias xUnit (`dotnet test VideoDw.sln -c Release`):** **81/81 superadas** (`0` fallos, `0` omitidas, `541 ms`).
-- [x] **QA funcional completo (`scripts/qa_verify.ps1`):** **8/8 fases superadas** en entorno aislado (`PATH` mínimo, `LOCALAPPDATA` y `DENO_DIR` temporales, carpeta Unicode `Español_ç_ñ`):
-  - Extracción autocontenida de los 4 binarios (`yt-dlp`, `ffmpeg`, `ffprobe`, `deno`) vía `dist\VideoDw.exe --extract-only`: **OK** (`5,68 s`)
-  - **Smoke test real de la GUI WPF compilada** (`dist\VideoDw.exe` en modo normal): `DarkEmeraldTheme.xaml`, `TimeInputControl` y nuevo selector de Calidad abiertos sin errores XAML/recursos y cerrados limpiamente con código `0`: **OK**
-  - **MP4 tope `480p` verificado con `ffprobe`:** `TEST VIDEO.mp4` (`height=480p <= 480p`): **OK**
-  - **MP3 `128 kbps` verificado con `ffprobe`:** `Me at the zoo.mp3` (`128 kbps` exactos): **OK**
+- [x] **Pruebas unitarias xUnit (`dotnet test VideoDw.sln -c Release`):** **94/94 superadas** (`0` fallos, `0` omitidas, `543 ms`).
+- [x] **QA funcional completo (`scripts/qa_verify.ps1`):** **8/8 fases superadas** en entorno aislado (`PATH` mínimo, `LOCALAPPDATA`, `DENO_DIR` y `tmp/` temporales, carpeta Unicode `Español_ç_ñ`):
+  - Extracción autocontenida de los 4 binarios (`yt-dlp`, `ffmpeg`, `ffprobe`, `deno`) vía `dist\VideoDw.exe --extract-only`: **OK** (`7,99 s`)
+  - **Smoke test real de la GUI WPF compilada** (`dist\VideoDw.exe` en modo normal): **OK** (código `0`)
+  - **Mismo vídeo en 2 calidades MP4 en la misma carpeta (`-S res[:480],vcodec:h264,acodec:aac,ext:mp4:m4a`):** `TEST VIDEO [Máxima].mp4` + `TEST VIDEO [480p].mp4` (`height=480p <= 480p`): **OK**
+  - **Mismo vídeo en 2 calidades MP3 en la misma carpeta:** `Me at the zoo [Máxima].mp3` + `Me at the zoo [128k].mp3` (`128 kbps`): **OK**
+  - **Descarga paralela del mismo vídeo (MP4 + MP3) con `--paths "temp:..."` aisladas:** `Me at the zoo [480p].mp4` + `Me at the zoo [Máxima].mp3` y **0 restos en `tmp/`**: **OK**
   - **Vídeo musical protegido (`rc-PocF6-9o` con Deno embebido):** `Komm Süsser Tod (Come Sweet Death) - The End Of Evangelion - Arianne - (Sub Español⧸Lyrics).mp3` (`14.681,3 KB`, `464,97 s`), **0 errores 403** y **0 avisos de JS runtime**: **OK**
-  - MP3 Máxima (`524,4 KB`, `19,01 s`) y MP4 Máxima (`521,4 KB`, `19,06 s`): **OK**
   - Recortes reales: `inicio + fin` (`5,00 s`), `solo inicio` (`6,00 s`), `solo fin` (`5,00 s`): **OK**
   - Cancelación en pleno recorte: **0 procesos huérfanos (`yt-dlp`/`ffmpeg`/`deno`) y 0 archivos bloqueados**: **OK**
-  - Descarga simultánea en paralelo (2 enlaces): `Me at the zoo.mp4` + `TEST VIDEO.mp3`: **OK**
   - Actualización interna `yt-dlp.exe -U`: `2026.12.12` → `2026.12.12` (código `0`): **OK**
   - Generación y validación dinámica de Windows Sandbox (`sandbox/run_sandbox.ps1 -GenerateOnly`): **OK**
 - [x] **Auditoría de portabilidad:** **0 rutas absolutas locales y 0 secretos** en todos los archivos versionados.
 - [~] **Ejecución interactiva de `WindowsSandbox.exe`:** la característica opcional no está habilitada en este equipo de compilación; `sandbox/run_sandbox.ps1` queda validado con `-GenerateOnly` y listo para ejecutarse en cualquier Windows Pro/Enterprise con Sandbox activado.
 
-### Versiones exactas y artefacto verificado (`v1.2.2`)
+### Versiones exactas y artefacto verificado (`v1.2.3`)
 
 - **.NET SDK:** `10.0.404` (`net10.0` / `net10.0-windows`)
 - **`yt-dlp.exe` embebido:** `2026.12.12` (SHA-256: `4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6`, `22,58 MB`)
@@ -70,8 +70,8 @@
 - **`ffprobe.exe` embebido:** `9.1-essentials_build-www.gyan.dev` (`GyanD/codexffmpeg` win64 estático essentials, `105,26 MB`)
 - **`deno.exe` embebido:** `deno 2.9.10 (stable, release, x86_64-pc-windows-msvc)` (`denoland/deno`, `96,47 MB`)
 - **Artefacto final `dist/VideoDw.exe`:**
-  - **Tamaño exacto:** `211.584.134 bytes` (`201,78 MB`)
-  - **SHA-256:** `9cadb6d951bb95072321819796ef38bc003932d9dbb21f90f8c94f76768a2f8c`
+  - **Tamaño exacto:** `211.585.156 bytes` (`201,78 MB`)
+  - **SHA-256:** `24fec33a39952442364a61ca1d058ee0e2d0ecfe7b1f396ec138eb4a89bc6c9b`
 
 ---
 
