@@ -378,6 +378,11 @@
                                                         Command="{Binding OpenFileOrFolderCommand}"
                                                         Visibility="{Binding CanOpen, Converter={StaticResource BoolToVis}}"
                                                         Margin="6,0,0,0" />
+                                                <Button Content="Ver registro"
+                                                        Style="{StaticResource CompactActionButton}"
+                                                        Command="{Binding OpenLogsCommand}"
+                                                        Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"
+                                                        Margin="6,0,0,0" />
                                                 <Button Content="Reintentar"
                                                         Style="{StaticResource CompactActionButton}"
                                                         Command="{Binding RetryCommand}"
@@ -419,7 +424,7 @@
                 Margin="0,10,0,0"
                 Padding="10,6">
             <Expander Header="Registro técnico (salida de yt-dlp)"
-                      IsExpanded="False"
+                      IsExpanded="{Binding IsLogExpanded, Mode=TwoWay}"
                       Foreground="{StaticResource TextSecondaryBrush}"
                       Background="Transparent"
                       BorderThickness="0">

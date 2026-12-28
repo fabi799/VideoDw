@@ -19,7 +19,8 @@ public sealed class DownloadItemViewModel : ObservableObject
         DownloadRequest request,
         Action<DownloadItemViewModel> onCancel,
         Action<DownloadItemViewModel> onRetry,
-        Action<DownloadItemViewModel> onRemove)
+        Action<DownloadItemViewModel> onRemove,
+        Action onOpenLogs)
     {
         Request = request;
         _displayTitle = request.Url;
@@ -28,6 +29,7 @@ public sealed class DownloadItemViewModel : ObservableObject
         RetryCommand = new RelayCommand(() => onRetry(this), () => CanRetry);
         RemoveCommand = new RelayCommand(() => onRemove(this));
         OpenFileOrFolderCommand = new RelayCommand(OpenFileOrFolder, () => CanOpen);
+        OpenLogsCommand = new RelayCommand(onOpenLogs);
     }
 
     public Guid Id { get; } = Guid.NewGuid();
@@ -58,6 +60,7 @@ public sealed class DownloadItemViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanCancel));
                 OnPropertyChanged(nameof(CanRetry));
                 OnPropertyChanged(nameof(CanOpen));
+                OnPropertyChanged(nameof(HasError));
                 CancelCommand.RaiseCanExecuteChanged();
                 RetryCommand.RaiseCanExecuteChanged();
                 OpenFileOrFolderCommand.RaiseCanExecuteChanged();
@@ -80,6 +83,7 @@ public sealed class DownloadItemViewModel : ObservableObject
     public bool CanCancel => IsActive;
     public bool CanRetry => Status is DownloadStatus.Error or DownloadStatus.Canceled;
     public bool CanOpen => Status == DownloadStatus.Completed;
+    public bool HasError => Status == DownloadStatus.Error;
 
     public double Progress
     {
@@ -134,7 +138,16 @@ public sealed class DownloadItemViewModel : ObservableObject
 
             if (Status == DownloadStatus.Processing)
             {
-                return "Procesando archivo...";
+                var procParts = new List<string> { "Procesando" };
+                if (!string.IsNullOrWhiteSpace(EtaText))
+                {
+                    procParts.Add(EtaText);
+                }
+                if (!string.IsNullOrWhiteSpace(SpeedText))
+                {
+                    procParts.Add(SpeedText);
+                }
+                return procParts.Count > 1 ? string.Join("  ·  ", procParts) : "Procesando archivo...";
             }
 
             if (Status == DownloadStatus.Queued)
@@ -192,6 +205,7 @@ public sealed class DownloadItemViewModel : ObservableObject
     public RelayCommand RetryCommand { get; }
     public RelayCommand RemoveCommand { get; }
     public RelayCommand OpenFileOrFolderCommand { get; }
+    public RelayCommand OpenLogsCommand { get; }
 
     public void ResetForRetry()
     {

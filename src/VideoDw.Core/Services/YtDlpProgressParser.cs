@@ -109,7 +109,7 @@ public static partial class YtDlpProgressParser
             return new ProgressUpdate(line, StatusHint: DownloadStatus.Processing, FinalFilePath: filePath);
         }
 
-        // 8. FFmpeg progress during --download-sections
+        // 8. FFmpeg progress during --download-sections or remuxing (video & audio)
         var ffMatch = FfmpegProgressRegex().Match(line);
         if (ffMatch.Success)
         {
@@ -118,7 +118,7 @@ public static partial class YtDlpProgressParser
                 line,
                 Speed: speed is not null ? $"ffmpeg {speed}" : null,
                 Eta: ffMatch.Groups[1].Value,
-                StatusHint: DownloadStatus.Downloading);
+                StatusHint: DownloadStatus.Processing);
         }
 
         return new ProgressUpdate(line);

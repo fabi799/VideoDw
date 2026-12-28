@@ -19,6 +19,9 @@ public sealed class EmbeddedBinaryEntry
     [JsonPropertyName("resourceName")]
     public string ResourceName { get; set; } = string.Empty;
 
+    [JsonPropertyName("compression")]
+    public string Compression { get; set; } = "gzip";
+
     [JsonPropertyName("version")]
     public string Version { get; set; } = string.Empty;
 

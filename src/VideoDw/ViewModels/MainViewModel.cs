@@ -38,6 +38,7 @@ public sealed class MainViewModel : ObservableObject
     private string _ytDlpVersion = "...";
     private string _statusBanner = "Preparando binarios embebidos...";
     private string _logText = string.Empty;
+    private bool _isLogExpanded;
 
     public MainViewModel()
     {
@@ -47,7 +48,26 @@ public sealed class MainViewModel : ObservableObject
         var settings = _settingsService.Load();
         _outputDirectory = settings.OutputDirectory;
         _maxConcurrency = settings.MaxConcurrency;
-        SettingsService.EnsureOutputDirectoryExists(_outputDirectory);
+
+        try
+        {
+            SettingsService.EnsureOutputDirectoryExists(_outputDirectory);
+        }
+        catch (Exception ex)
+        {
+            var fallbackDir = AppSettings.GetDefaultOutputDirectory();
+            _outputDirectory = fallbackDir;
+            try
+            {
+                SettingsService.EnsureOutputDirectoryExists(fallbackDir);
+                SaveSettings();
+            }
+            catch
+            {
+                // Ignore if default directory cannot be created yet; user can select another
+            }
+            AppendLog($"[init] Carpeta configurada no disponible ({ex.Message}). Se restauró la carpeta predeterminada.");
+        }
 
         AddDownloadsCommand = new RelayCommand(AddDownloads, () => !IsInitializing);
         ChooseFolderCommand = new RelayCommand(ChooseFolder);
@@ -56,6 +76,7 @@ public sealed class MainViewModel : ObservableObject
         UpdateYtDlpCommand = new AsyncRelayCommand(UpdateYtDlpAsync, CanUpdateYtDlp);
         ClearLogsCommand = new RelayCommand(ClearLogs);
         CopyLogsCommand = new RelayCommand(CopyLogs);
+        OpenLogsCommand = new RelayCommand(() => IsLogExpanded = true);
     }
 
     public ObservableCollection<DownloadItemViewModel> Downloads { get; } = [];
@@ -190,6 +211,12 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _logText, value);
     }
 
+    public bool IsLogExpanded
+    {
+        get => _isLogExpanded;
+        set => SetProperty(ref _isLogExpanded, value);
+    }
+
     public int ActiveCount => Downloads.Count(d => d.IsActive);
     public int CompletedCount => Downloads.Count(d => d.Status == DownloadStatus.Completed);
     public bool HasActiveDownloads => ActiveCount > 0;
@@ -201,6 +228,7 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand UpdateYtDlpCommand { get; }
     public RelayCommand ClearLogsCommand { get; }
     public RelayCommand CopyLogsCommand { get; }
+    public RelayCommand OpenLogsCommand { get; }
 
     public async Task InitializeAsync()
     {
@@ -212,7 +240,8 @@ public sealed class MainViewModel : ObservableObject
                 AppendLog($"[init] {msg}");
             });
 
-            _binaries = await _binaryExtractor.EnsureExtractedAsync(progress);
+            // Run hashing and decompression strictly off the WPF UI thread
+            _binaries = await Task.Run(() => _binaryExtractor.EnsureExtractedAsync(progress));
             AppendLog($"[init] Binarios listos en: {_binaries.BinDirectory}");
 
             YtDlpVersion = await YtDlpUpdater.GetVersionAsync(_binaries.YtDlpPath);
@@ -272,7 +301,7 @@ public sealed class MainViewModel : ObservableObject
         foreach (var url in urls)
         {
             var req = new DownloadRequest(url, SelectedFormat, OutputDirectory, range);
-            var item = new DownloadItemViewModel(req, CancelItem, RetryItem, RemoveItem);
+            var item = new DownloadItemViewModel(req, CancelItem, RetryItem, RemoveItem, () => IsLogExpanded = true);
             Downloads.Insert(0, item);
         }
 
@@ -283,7 +312,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void PumpQueue()
     {
-        if (IsInitializing || _binaries is null)
+        if (IsInitializing || IsUpdatingYtDlp || _binaries is null)
         {
             return;
         }
@@ -291,6 +320,11 @@ public sealed class MainViewModel : ObservableObject
         List<DownloadItemViewModel> toStart = [];
         lock (_queueLock)
         {
+            if (IsUpdatingYtDlp)
+            {
+                return;
+            }
+
             while (_runningCount < MaxConcurrency)
             {
                 var next = Downloads.LastOrDefault(d => d.Status == DownloadStatus.Queued);
@@ -321,7 +355,8 @@ public sealed class MainViewModel : ObservableObject
     {
         var binaries = _binaries!;
         var cts = item.Cancellation!;
-        string? lastErrorLine = null;
+        var errorLines = new List<string>();
+        var errorLinesLock = new object();
 
         try
         {
@@ -332,10 +367,16 @@ public sealed class MainViewModel : ObservableObject
             void HandleLine(string line, bool isError)
             {
                 AppendLog(line);
-                if (isError && !string.IsNullOrWhiteSpace(line) &&
-                    line.Contains("ERROR:", StringComparison.OrdinalIgnoreCase))
+                if (isError && !string.IsNullOrWhiteSpace(line))
                 {
-                    lastErrorLine = line.Trim();
+                    lock (errorLinesLock)
+                    {
+                        errorLines.Add(line.Trim());
+                        if (errorLines.Count > 50)
+                        {
+                            errorLines.RemoveAt(0);
+                        }
+                    }
                 }
 
                 var update = YtDlpProgressParser.ParseLine(line);
@@ -351,12 +392,16 @@ public sealed class MainViewModel : ObservableObject
                         item.OutputFilePath = update.FinalFilePath;
                     }
 
-                    if (update.StatusHint == DownloadStatus.Processing && item.Status == DownloadStatus.Downloading)
+                    if (update.StatusHint == DownloadStatus.Processing &&
+                        item.Status is DownloadStatus.Downloading or DownloadStatus.Processing)
                     {
                         item.Status = DownloadStatus.Processing;
                         item.IsIndeterminate = true;
-                        item.SpeedText = string.Empty;
-                        item.EtaText = string.Empty;
+                        if (string.IsNullOrWhiteSpace(update.Speed) && string.IsNullOrWhiteSpace(update.Eta))
+                        {
+                            item.SpeedText = string.Empty;
+                            item.EtaText = string.Empty;
+                        }
                     }
 
                     if (update.Percentage.HasValue)
@@ -385,6 +430,11 @@ public sealed class MainViewModel : ObservableObject
                 workingDirectory: item.Request.OutputDirectory,
                 cancellationToken: cts.Token);
 
+            if (result.Canceled || cts.IsCancellationRequested)
+            {
+                TryCleanupPartialFiles(item.OutputFilePath);
+            }
+
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 item.IsIndeterminate = false;
@@ -401,9 +451,14 @@ public sealed class MainViewModel : ObservableObject
                 }
                 else
                 {
-                    item.ErrorMessage = string.IsNullOrWhiteSpace(lastErrorLine)
-                        ? $"yt-dlp finalizó con código {result.ExitCode}."
-                        : lastErrorLine;
+                    List<string> snapshot;
+                    lock (errorLinesLock)
+                    {
+                        snapshot = [.. errorLines];
+                    }
+
+                    var classified = YtDlpErrorClassifier.Classify(snapshot, result.ExitCode);
+                    item.ErrorMessage = classified.ToDisplayMessage();
                     item.Status = DownloadStatus.Error;
                 }
             });
@@ -518,7 +573,7 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private bool CanUpdateYtDlp() => !IsInitializing && !IsUpdatingYtDlp && !HasActiveDownloads && _binaries is not null;
+    private bool CanUpdateYtDlp() => !IsInitializing && !IsUpdatingYtDlp && !HasActiveDownloads && _runningCount == 0 && _binaries is not null;
 
     private async Task UpdateYtDlpAsync()
     {
@@ -527,7 +582,18 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        IsUpdatingYtDlp = true;
+        // Strict mutual exclusion with download queue
+        lock (_queueLock)
+        {
+            if (IsUpdatingYtDlp || _runningCount > 0 || HasActiveDownloads)
+            {
+                return;
+            }
+            _isUpdatingYtDlp = true;
+        }
+        OnPropertyChanged(nameof(IsUpdatingYtDlp));
+        UpdateYtDlpCommand.RaiseCanExecuteChanged();
+
         StatusBanner = $"Comprobando actualizaciones de yt-dlp (actual: {YtDlpVersion})...";
         AppendLog($"[yt-dlp -U] Iniciando actualización (versión actual: {YtDlpVersion})...");
 
@@ -554,7 +620,36 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
-            IsUpdatingYtDlp = false;
+            lock (_queueLock)
+            {
+                _isUpdatingYtDlp = false;
+            }
+            OnPropertyChanged(nameof(IsUpdatingYtDlp));
+            UpdateYtDlpCommand.RaiseCanExecuteChanged();
+            PumpQueue();
+        }
+    }
+
+    private static void TryCleanupPartialFiles(string? targetFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(targetFilePath))
+        {
+            return;
+        }
+
+        foreach (var candidate in new[] { targetFilePath + ".part", targetFilePath + ".ytdl" })
+        {
+            try
+            {
+                if (File.Exists(candidate))
+                {
+                    File.Delete(candidate);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
         }
     }
 

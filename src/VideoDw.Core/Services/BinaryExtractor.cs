@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -30,17 +31,20 @@ public sealed class BinaryExtractor
     private readonly Func<string, Stream?> _resourceProvider;
     private readonly string _manifestResourceName;
     private readonly long _minYtDlpValidBytes;
+    private readonly Func<string, CancellationToken, Task<string?>> _localVersionProvider;
 
     public BinaryExtractor(
         Assembly resourceAssembly,
         string? binDirectory = null,
         string manifestResourceName = DefaultManifestResourceName,
-        long minYtDlpValidBytes = 1_000_000)
+        long minYtDlpValidBytes = 1_000_000,
+        Func<string, CancellationToken, Task<string?>>? localVersionProvider = null)
         : this(
             name => resourceAssembly.GetManifestResourceStream(name),
             binDirectory,
             manifestResourceName,
-            minYtDlpValidBytes)
+            minYtDlpValidBytes,
+            localVersionProvider)
     {
     }
 
@@ -48,12 +52,14 @@ public sealed class BinaryExtractor
         Func<string, Stream?> resourceProvider,
         string? binDirectory = null,
         string manifestResourceName = DefaultManifestResourceName,
-        long minYtDlpValidBytes = 1_000_000)
+        long minYtDlpValidBytes = 1_000_000,
+        Func<string, CancellationToken, Task<string?>>? localVersionProvider = null)
     {
         _resourceProvider = resourceProvider ?? throw new ArgumentNullException(nameof(resourceProvider));
         _binDirectory = string.IsNullOrWhiteSpace(binDirectory) ? GetDefaultBinDirectory() : binDirectory;
         _manifestResourceName = manifestResourceName;
         _minYtDlpValidBytes = minYtDlpValidBytes;
+        _localVersionProvider = localVersionProvider ?? DefaultLocalVersionProviderAsync;
     }
 
     public static string GetDefaultBinDirectory()
@@ -93,7 +99,8 @@ public sealed class BinaryExtractor
             bool needsExtract;
             if (isYtDlp)
             {
-                needsExtract = ShouldExtractYtDlp(targetPath, tool, state);
+                needsExtract = await ShouldExtractYtDlpAsync(targetPath, tool, state, statePath, cancellationToken)
+                    .ConfigureAwait(false);
             }
             else
             {
@@ -103,7 +110,8 @@ public sealed class BinaryExtractor
             if (needsExtract)
             {
                 progress?.Report($"Extrayendo {tool.FileName}...");
-                await ExtractGZipResourceAsync(tool.ResourceName, targetPath, tool.Sha256, cancellationToken)
+                var useGZip = !string.Equals(tool.Compression, "none", StringComparison.OrdinalIgnoreCase);
+                await ExtractResourceAsync(tool.ResourceName, targetPath, tool.Sha256, useGZip, cancellationToken)
                     .ConfigureAwait(false);
                 anyExtracted = true;
 
@@ -124,73 +132,178 @@ public sealed class BinaryExtractor
             AnyExtracted: anyExtracted);
     }
 
-    private bool ShouldExtractYtDlp(string targetPath, EmbeddedBinaryEntry embedded, EmbeddedExtractionState state)
+    /// <summary>
+    /// Compares two yt-dlp version strings (e.g. "2026.12.12" vs "2026.12.12.1").
+    /// Returns &gt; 0 if left &gt; right, &lt; 0 if left &lt; right, 0 if equal.
+    /// </summary>
+    public static int CompareYtDlpVersions(string? left, string? right)
     {
+        if (!TryParseVersionParts(left, out var leftParts) ||
+            !TryParseVersionParts(right, out var rightParts))
+        {
+            return 0;
+        }
+
+        var maxLen = Math.Max(leftParts.Length, rightParts.Length);
+        for (var i = 0; i < maxLen; i++)
+        {
+            var l = i < leftParts.Length ? leftParts[i] : 0;
+            var r = i < rightParts.Length ? rightParts[i] : 0;
+            if (l != r)
+            {
+                return l.CompareTo(r);
+            }
+        }
+
+        return 0;
+    }
+
+    public static bool TryParseVersionParts(string? version, out int[] parts)
+    {
+        parts = [];
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return false;
+        }
+
+        var rawSegments = version.Trim().Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (rawSegments.Length == 0)
+        {
+            return false;
+        }
+
+        var parsed = new List<int>(rawSegments.Length);
+        foreach (var seg in rawSegments)
+        {
+            // Keep leading digits if a pre-release suffix is attached (e.g. "12rc1")
+            var digitsEnd = 0;
+            while (digitsEnd < seg.Length && char.IsDigit(seg[digitsEnd]))
+            {
+                digitsEnd++;
+            }
+
+            if (digitsEnd == 0 ||
+                !int.TryParse(seg[..digitsEnd], NumberStyles.None, CultureInfo.InvariantCulture, out var num))
+            {
+                return false;
+            }
+
+            parsed.Add(num);
+        }
+
+        parts = [.. parsed];
+        return true;
+    }
+
+    private async Task<bool> ShouldExtractYtDlpAsync(
+        string targetPath,
+        EmbeddedBinaryEntry embedded,
+        EmbeddedExtractionState state,
+        string statePath,
+        CancellationToken cancellationToken)
+    {
+        // Case 1: missing binary
         if (!File.Exists(targetPath))
         {
             return true;
         }
 
+        // Case 2: empty, truncated, or invalid PE header
         var fileInfo = new FileInfo(targetPath);
         if (fileInfo.Length < _minYtDlpValidBytes || !HasPeHeader(targetPath))
         {
             return true;
         }
 
-        // If this VideoDw build has the same embedded yt-dlp as last time, keep existing file
-        // so updates performed via `yt-dlp.exe -U` are preserved across app restarts.
+        // Already identical to current embedded binary
+        if (IsFileMatchingSha256(targetPath, embedded.Sha256))
+        {
+            if (!string.Equals(state.EmbeddedYtDlpSha256, embedded.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                state.EmbeddedYtDlpSha256 = embedded.Sha256;
+                state.EmbeddedYtDlpVersion = embedded.Version;
+                SaveState(statePath, state);
+            }
+            return false;
+        }
+
+        // Same VideoDw embedded binary as last run: valid existing yt-dlp was updated via `yt-dlp -U` -> preserve
         if (!string.IsNullOrWhiteSpace(state.EmbeddedYtDlpSha256) &&
             state.EmbeddedYtDlpSha256.Equals(embedded.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        // App was upgraded (or state file missing): if existing yt-dlp matches the old embedded hash,
-        // it was never user-updated, so safely upgrade it to the new embedded binary.
+        // Embedded binary changed (app upgrade) or state missing: compare real versions!
+        var localVersion = await _localVersionProvider(targetPath, cancellationToken).ConfigureAwait(false);
+        if (TryParseVersionParts(embedded.Version, out _) && TryParseVersionParts(localVersion, out _))
+        {
+            var cmp = CompareYtDlpVersions(embedded.Version, localVersion);
+            if (cmp > 0)
+            {
+                // Case 4: embedded version is newer than local -> upgrade
+                return true;
+            }
+
+            // Case 3: local version is newer or equal -> preserve and record current embedded hash
+            state.EmbeddedYtDlpSha256 = embedded.Sha256;
+            state.EmbeddedYtDlpVersion = embedded.Version;
+            SaveState(statePath, state);
+            return false;
+        }
+
+        // Fallback if local binary could not report a valid version (broken executable) or matched previous embedded hash
+        if (string.IsNullOrWhiteSpace(localVersion) ||
+            localVersion.Equals("desconocida", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         if (!string.IsNullOrWhiteSpace(state.EmbeddedYtDlpSha256) &&
             IsFileMatchingSha256(targetPath, state.EmbeddedYtDlpSha256))
         {
             return true;
         }
 
-        // If state file was missing, check if existing file already matches current embedded hash.
-        if (IsFileMatchingSha256(targetPath, embedded.Sha256))
-        {
-            state.EmbeddedYtDlpSha256 = embedded.Sha256;
-            state.EmbeddedYtDlpVersion = embedded.Version;
-            SaveState(Path.Combine(_binDirectory, StateFileName), state);
-            return false;
-        }
-
-        // Existing valid PE yt-dlp differs from both old and new embedded hash (likely user-updated via -U).
-        // Preserve it and record current embedded hash so we don't keep re-checking.
-        if (!string.IsNullOrWhiteSpace(state.EmbeddedYtDlpSha256))
-        {
-            state.EmbeddedYtDlpSha256 = embedded.Sha256;
-            state.EmbeddedYtDlpVersion = embedded.Version;
-            SaveState(Path.Combine(_binDirectory, StateFileName), state);
-            return false;
-        }
-
         return true;
     }
 
-    private async Task ExtractGZipResourceAsync(
+    private static async Task<string?> DefaultLocalVersionProviderAsync(string ytDlpPath, CancellationToken ct)
+    {
+        try
+        {
+            return await YtDlpUpdater.GetVersionAsync(ytDlpPath, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task ExtractResourceAsync(
         string resourceName,
         string destinationPath,
         string expectedSha256,
+        bool isGZipCompressed,
         CancellationToken cancellationToken)
     {
-        using var compressedStream = _resourceProvider(resourceName)
+        using var resourceStream = _resourceProvider(resourceName)
             ?? throw new InvalidOperationException($"No se encontró el recurso embebido '{resourceName}'.");
 
         var tempPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            using (var gzip = new GZipStream(compressedStream, CompressionMode.Decompress))
             using (var outFile = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
-                await gzip.CopyToAsync(outFile, cancellationToken).ConfigureAwait(false);
+                if (isGZipCompressed)
+                {
+                    using var gzip = new GZipStream(resourceStream, CompressionMode.Decompress);
+                    await gzip.CopyToAsync(outFile, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await resourceStream.CopyToAsync(outFile, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(expectedSha256) && !IsFileMatchingSha256(tempPath, expectedSha256))
