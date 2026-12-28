@@ -44,11 +44,11 @@ public sealed class ZeroToVisibilityConverter : IValueConverter
 
 public sealed class StatusToBrushConverter : IValueConverter
 {
-    private static readonly SolidColorBrush QueuedBrush = new(Color.FromRgb(0x8B, 0x92, 0xA0));
-    private static readonly SolidColorBrush DownloadingBrush = new(Color.FromRgb(0xFF, 0x3B, 0x30));
-    private static readonly SolidColorBrush ProcessingBrush = new(Color.FromRgb(0xF5, 0x9E, 0x0B));
-    private static readonly SolidColorBrush CompletedBrush = new(Color.FromRgb(0x22, 0xC5, 0x5E));
-    private static readonly SolidColorBrush CanceledBrush = new(Color.FromRgb(0x9C, 0xA3, 0xAF));
+    private static readonly SolidColorBrush QueuedBrush = new(Color.FromRgb(0x8A, 0x99, 0x91));
+    private static readonly SolidColorBrush DownloadingBrush = new(Color.FromRgb(0x10, 0xB9, 0x81));
+    private static readonly SolidColorBrush ProcessingBrush = new(Color.FromRgb(0xEA, 0xB3, 0x08));
+    private static readonly SolidColorBrush CompletedBrush = new(Color.FromRgb(0x34, 0xD3, 0x99));
+    private static readonly SolidColorBrush CanceledBrush = new(Color.FromRgb(0x7C, 0x8A, 0x83));
     private static readonly SolidColorBrush ErrorBrush = new(Color.FromRgb(0xEF, 0x44, 0x44));
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)

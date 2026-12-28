@@ -28,8 +28,12 @@ public sealed class MainViewModel : ObservableObject
     private string _urlsInput = string.Empty;
     private DownloadFormat _selectedFormat = DownloadFormat.Mp4;
     private bool _isClipEnabled;
-    private string _clipStartText = string.Empty;
-    private string _clipEndText = string.Empty;
+    private string _clipStartHours = string.Empty;
+    private string _clipStartMinutes = string.Empty;
+    private string _clipStartSeconds = string.Empty;
+    private string _clipEndHours = string.Empty;
+    private string _clipEndMinutes = string.Empty;
+    private string _clipEndSeconds = string.Empty;
     private string _validationError = string.Empty;
 
     private string _outputDirectory = AppSettings.GetDefaultOutputDirectory();
@@ -77,6 +81,7 @@ public sealed class MainViewModel : ObservableObject
         ClearLogsCommand = new RelayCommand(ClearLogs);
         CopyLogsCommand = new RelayCommand(CopyLogs);
         OpenLogsCommand = new RelayCommand(() => IsLogExpanded = true);
+        ClearClipCommand = new RelayCommand(ClearClip);
     }
 
     public ObservableCollection<DownloadItemViewModel> Downloads { get; } = [];
@@ -112,27 +117,101 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public string ClipStartText
+    public string ClipStartHours
     {
-        get => _clipStartText;
+        get => _clipStartHours;
         set
         {
-            if (SetProperty(ref _clipStartText, value) && !string.IsNullOrEmpty(ValidationError))
+            if (SetProperty(ref _clipStartHours, value))
             {
-                ValidationError = string.Empty;
+                OnClipFieldChanged();
             }
         }
     }
 
-    public string ClipEndText
+    public string ClipStartMinutes
     {
-        get => _clipEndText;
+        get => _clipStartMinutes;
         set
         {
-            if (SetProperty(ref _clipEndText, value) && !string.IsNullOrEmpty(ValidationError))
+            if (SetProperty(ref _clipStartMinutes, value))
             {
-                ValidationError = string.Empty;
+                OnClipFieldChanged();
             }
+        }
+    }
+
+    public string ClipStartSeconds
+    {
+        get => _clipStartSeconds;
+        set
+        {
+            if (SetProperty(ref _clipStartSeconds, value))
+            {
+                OnClipFieldChanged();
+            }
+        }
+    }
+
+    public string ClipEndHours
+    {
+        get => _clipEndHours;
+        set
+        {
+            if (SetProperty(ref _clipEndHours, value))
+            {
+                OnClipFieldChanged();
+            }
+        }
+    }
+
+    public string ClipEndMinutes
+    {
+        get => _clipEndMinutes;
+        set
+        {
+            if (SetProperty(ref _clipEndMinutes, value))
+            {
+                OnClipFieldChanged();
+            }
+        }
+    }
+
+    public string ClipEndSeconds
+    {
+        get => _clipEndSeconds;
+        set
+        {
+            if (SetProperty(ref _clipEndSeconds, value))
+            {
+                OnClipFieldChanged();
+            }
+        }
+    }
+
+    public string ClipPreviewText
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(ClipStartHours) &&
+                string.IsNullOrWhiteSpace(ClipStartMinutes) &&
+                string.IsNullOrWhiteSpace(ClipStartSeconds) &&
+                string.IsNullOrWhiteSpace(ClipEndHours) &&
+                string.IsNullOrWhiteSpace(ClipEndMinutes) &&
+                string.IsNullOrWhiteSpace(ClipEndSeconds))
+            {
+                return "Deja Inicio o Fin vacío para empezar desde 00:00:00 o llegar hasta el final.";
+            }
+
+            if (TimeRangeParser.TryParseParts(
+                ClipStartHours, ClipStartMinutes, ClipStartSeconds,
+                ClipEndHours, ClipEndMinutes, ClipEndSeconds,
+                out var range, out var error) && range is not null)
+            {
+                return $"Fragmento seleccionado: {range.ToDisplayString()}";
+            }
+
+            return error ?? string.Empty;
         }
     }
 
@@ -229,6 +308,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ClearLogsCommand { get; }
     public RelayCommand CopyLogsCommand { get; }
     public RelayCommand OpenLogsCommand { get; }
+    public RelayCommand ClearClipCommand { get; }
 
     public async Task InitializeAsync()
     {
@@ -281,7 +361,10 @@ public sealed class MainViewModel : ObservableObject
         TimeRange? range = null;
         if (IsClipEnabled)
         {
-            if (!TimeRangeParser.TryParse(ClipStartText, ClipEndText, out range, out var rangeError))
+            if (!TimeRangeParser.TryParseParts(
+                ClipStartHours, ClipStartMinutes, ClipStartSeconds,
+                ClipEndHours, ClipEndMinutes, ClipEndSeconds,
+                out range, out var rangeError))
             {
                 ValidationError = rangeError ?? "Intervalo de recorte no válido.";
                 return;
@@ -716,5 +799,31 @@ public sealed class MainViewModel : ObservableObject
         {
             Clipboard.SetText(LogText);
         }
+    }
+
+    private void OnClipFieldChanged()
+    {
+        if (!string.IsNullOrEmpty(ValidationError))
+        {
+            ValidationError = string.Empty;
+        }
+        OnPropertyChanged(nameof(ClipPreviewText));
+    }
+
+    private void ClearClip()
+    {
+        _clipStartHours = string.Empty;
+        _clipStartMinutes = string.Empty;
+        _clipStartSeconds = string.Empty;
+        _clipEndHours = string.Empty;
+        _clipEndMinutes = string.Empty;
+        _clipEndSeconds = string.Empty;
+        OnPropertyChanged(nameof(ClipStartHours));
+        OnPropertyChanged(nameof(ClipStartMinutes));
+        OnPropertyChanged(nameof(ClipStartSeconds));
+        OnPropertyChanged(nameof(ClipEndHours));
+        OnPropertyChanged(nameof(ClipEndMinutes));
+        OnPropertyChanged(nameof(ClipEndSeconds));
+        OnClipFieldChanged();
     }
 }

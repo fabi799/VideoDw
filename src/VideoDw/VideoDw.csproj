@@ -8,9 +8,9 @@
 
     <AssemblyName>VideoDw</AssemblyName>
     <RootNamespace>VideoDw</RootNamespace>
-    <Version>1.0.1</Version>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <FileVersion>1.0.1.0</FileVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <Product>VideoDw</Product>
     <Description>Descargador portable de vídeos y audio de YouTube</Description>
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
@@ -35,9 +35,11 @@
     <EmbeddedResource Include="EmbeddedBinaries\yt-dlp.exe.gz" Condition="Exists('EmbeddedBinaries\yt-dlp.exe.gz')" LogicalName="VideoDw.EmbeddedBinaries.yt-dlp.exe.gz" />
     <EmbeddedResource Include="EmbeddedBinaries\ffmpeg.exe.gz" Condition="Exists('EmbeddedBinaries\ffmpeg.exe.gz')" LogicalName="VideoDw.EmbeddedBinaries.ffmpeg.exe.gz" />
     <EmbeddedResource Include="EmbeddedBinaries\ffprobe.exe.gz" Condition="Exists('EmbeddedBinaries\ffprobe.exe.gz')" LogicalName="VideoDw.EmbeddedBinaries.ffprobe.exe.gz" />
+    <EmbeddedResource Include="EmbeddedBinaries\deno.exe.gz" Condition="Exists('EmbeddedBinaries\deno.exe.gz')" LogicalName="VideoDw.EmbeddedBinaries.deno.exe.gz" />
     <EmbeddedResource Include="EmbeddedBinaries\yt-dlp.exe" Condition="Exists('EmbeddedBinaries\yt-dlp.exe')" LogicalName="VideoDw.EmbeddedBinaries.yt-dlp.exe" />
     <EmbeddedResource Include="EmbeddedBinaries\ffmpeg.exe" Condition="Exists('EmbeddedBinaries\ffmpeg.exe')" LogicalName="VideoDw.EmbeddedBinaries.ffmpeg.exe" />
     <EmbeddedResource Include="EmbeddedBinaries\ffprobe.exe" Condition="Exists('EmbeddedBinaries\ffprobe.exe')" LogicalName="VideoDw.EmbeddedBinaries.ffprobe.exe" />
+    <EmbeddedResource Include="EmbeddedBinaries\deno.exe" Condition="Exists('EmbeddedBinaries\deno.exe')" LogicalName="VideoDw.EmbeddedBinaries.deno.exe" />
     <EmbeddedResource Include="EmbeddedBinaries\binaries-manifest.json" LogicalName="VideoDw.EmbeddedBinaries.binaries-manifest.json" />
   </ItemGroup>
 

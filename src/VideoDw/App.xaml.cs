@@ -22,6 +22,7 @@ public partial class App : Application
                 Console.WriteLine($"YTDLP={info.YtDlpPath}");
                 Console.WriteLine($"FFMPEG={info.FfmpegPath}");
                 Console.WriteLine($"FFPROBE={info.FfprobePath}");
+                Console.WriteLine($"DENO={info.DenoPath}");
                 Shutdown(0);
             }
             catch (Exception ex)

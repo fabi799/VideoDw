@@ -1,0 +1,153 @@
+<UserControl x:Class="VideoDw.Controls.TimeInputControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root">
+    <UserControl.Resources>
+        <Style x:Key="TimeSegmentBoxStyle" TargetType="TextBox">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MaxLength" Value="2" />
+            <Setter Property="FontFamily" Value="Consolas, Segoe UI" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            <Setter Property="CaretBrush" Value="{StaticResource BorderFocusBrush}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="Background" Value="{StaticResource BgSurfaceElevatedBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="SegBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <Grid>
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                <TextBlock Text="00"
+                                           IsHitTestVisible="False"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontFamily="{TemplateBinding FontFamily}"
+                                           FontSize="{TemplateBinding FontSize}"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           Opacity="0.55">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, RelativeSource={RelativeSource TemplatedParent}}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="SegBd" Property="BorderBrush" Value="{StaticResource BorderFocusBrush}" />
+                                <Setter TargetName="SegBd" Property="Background" Value="{StaticResource AccentSoftBgBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SegBd" Property="BorderBrush" Value="{StaticResource AccentSoftBorderBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{StaticResource BgInputBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="10,7">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBorderBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+
+        <StackPanel>
+            <TextBlock Text="{Binding Label, ElementName=Root}"
+                       FontSize="10.5"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       Margin="1,0,0,5" />
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- HH -->
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBox x:Name="HoursBox"
+                             Style="{StaticResource TimeSegmentBoxStyle}"
+                             Text="{Binding Hours, ElementName=Root, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="Horas (00-99) · Flechas ↑/↓ o rueda para ajustar"
+                             PreviewTextInput="OnDigitPreviewTextInput"
+                             PreviewKeyDown="OnSegmentPreviewKeyDown"
+                             PreviewMouseWheel="OnSegmentMouseWheel"
+                             TextChanged="OnSegmentTextChanged"
+                             GotKeyboardFocus="OnSegmentGotFocus"
+                             LostFocus="OnSegmentLostFocus" />
+                    <TextBlock Text="HH" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                </StackPanel>
+
+                <TextBlock Text=":"
+                           FontSize="15"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Margin="5,4,5,0"
+                           VerticalAlignment="Top" />
+
+                <!-- MM -->
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBox x:Name="MinutesBox"
+                             Style="{StaticResource TimeSegmentBoxStyle}"
+                             Text="{Binding Minutes, ElementName=Root, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="Minutos (00-59) · Flechas ↑/↓ o rueda para ajustar"
+                             PreviewTextInput="OnDigitPreviewTextInput"
+                             PreviewKeyDown="OnSegmentPreviewKeyDown"
+                             PreviewMouseWheel="OnSegmentMouseWheel"
+                             TextChanged="OnSegmentTextChanged"
+                             GotKeyboardFocus="OnSegmentGotFocus"
+                             LostFocus="OnSegmentLostFocus" />
+                    <TextBlock Text="MM" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                </StackPanel>
+
+                <TextBlock Text=":"
+                           FontSize="15"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Margin="5,4,5,0"
+                           VerticalAlignment="Top" />
+
+                <!-- SS -->
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBox x:Name="SecondsBox"
+                             Style="{StaticResource TimeSegmentBoxStyle}"
+                             Text="{Binding Seconds, ElementName=Root, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="Segundos (00-59) · Flechas ↑/↓ o rueda para ajustar"
+                             PreviewTextInput="OnDigitPreviewTextInput"
+                             PreviewKeyDown="OnSegmentPreviewKeyDown"
+                             PreviewMouseWheel="OnSegmentMouseWheel"
+                             TextChanged="OnSegmentTextChanged"
+                             GotKeyboardFocus="OnSegmentGotFocus"
+                             LostFocus="OnSegmentLostFocus" />
+                    <TextBlock Text="SS" FontSize="9.5" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

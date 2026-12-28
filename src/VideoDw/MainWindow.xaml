@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:conv="clr-namespace:VideoDw.Converters"
+        xmlns:ctrl="clr-namespace:VideoDw.Controls"
         Title="VideoDw"
         Icon="pack://application:,,,/Assets/app.ico"
         Width="960"
@@ -163,30 +164,47 @@
                             Command="{Binding AddDownloadsCommand}" />
                 </Grid>
 
-                <!-- Collapsible Clipping Inputs -->
+                <!-- Collapsible Clipping Visual Selector (HH : MM : SS) -->
                 <Border Visibility="{Binding IsClipEnabled, Converter={StaticResource BoolToVis}}"
-                        Background="{StaticResource BgInputBrush}"
+                        Background="{StaticResource BgSurfaceElevatedBrush}"
                         BorderBrush="{StaticResource BorderSubtleBrush}"
                         BorderThickness="1"
-                        CornerRadius="7"
-                        Padding="12,9"
+                        CornerRadius="9"
+                        Padding="12,10"
                         Margin="0,10,0,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Inicio:" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,8,0" />
-                        <TextBox Style="{StaticResource DarkTextBox}"
-                                 Text="{Binding ClipStartText, UpdateSourceTrigger=PropertyChanged}"
-                                 Width="96"
-                                 ToolTip="Formato MM:SS o HH:MM:SS (vacío = desde el principio)" />
-                        <TextBlock Text="Fin:" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" Margin="16,0,8,0" />
-                        <TextBox Style="{StaticResource DarkTextBox}"
-                                 Text="{Binding ClipEndText, UpdateSourceTrigger=PropertyChanged}"
-                                 Width="96"
-                                 ToolTip="Formato MM:SS o HH:MM:SS (vacío = hasta el final)" />
-                        <TextBlock Text="Formato MM:SS o HH:MM:SS (puedes dejar uno vacío)"
-                                   VerticalAlignment="Center"
+                    <StackPanel>
+                        <DockPanel LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ctrl:TimeInputControl Label="INICIO"
+                                                       Hours="{Binding ClipStartHours}"
+                                                       Minutes="{Binding ClipStartMinutes}"
+                                                       Seconds="{Binding ClipStartSeconds}" />
+
+                                <TextBlock Text="→"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource BorderFocusBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="14,0" />
+
+                                <ctrl:TimeInputControl Label="FIN"
+                                                       Hours="{Binding ClipEndHours}"
+                                                       Minutes="{Binding ClipEndMinutes}"
+                                                       Seconds="{Binding ClipEndSeconds}" />
+                            </StackPanel>
+
+                            <Button DockPanel.Dock="Right"
+                                    Content="Limpiar"
+                                    Style="{StaticResource CompactActionButton}"
+                                    Command="{Binding ClearClipCommand}"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Vacía todos los cuadros de Inicio y Fin" />
+                        </DockPanel>
+
+                        <TextBlock Text="{Binding ClipPreviewText}"
                                    FontSize="11.5"
-                                   Foreground="{StaticResource TextMutedBrush}"
-                                   Margin="14,0,0,0" />
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Margin="2,8,0,0" />
                     </StackPanel>
                 </Border>
 
@@ -334,8 +352,8 @@
                                                     <TextBlock Text="{Binding FormatBadge}" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" />
                                                 </Border>
                                                 <Border Visibility="{Binding HasClip, Converter={StaticResource BoolToVis}}"
-                                                        Background="#262A34"
-                                                        BorderBrush="#3D4352"
+                                                        Background="#1F2824"
+                                                        BorderBrush="#304038"
                                                         BorderThickness="1"
                                                         CornerRadius="4"
                                                         Padding="6,1"
