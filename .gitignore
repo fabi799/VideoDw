@@ -21,8 +21,9 @@ yt-dlp.exe
 ffmpeg.exe
 ffprobe.exe
 
-# Logs, temp files, and secrets
+# Logs, temp files, generated sandbox files, and secrets
 *.tmp
 *.log
+*.wsb
 .env
 .env.*
