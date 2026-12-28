@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace VideoDw.Core.Models;
 
 public sealed class AppSettings
@@ -8,6 +10,12 @@ public sealed class AppSettings
 
     public string OutputDirectory { get; set; } = GetDefaultOutputDirectory();
     public int MaxConcurrency { get; set; } = DefaultConcurrency;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public VideoQuality VideoQuality { get; set; } = VideoQuality.Best;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public AudioQuality AudioQuality { get; set; } = AudioQuality.BestVbr;
 
     public static string GetDefaultOutputDirectory()
     {
@@ -23,5 +31,15 @@ public sealed class AppSettings
         }
 
         MaxConcurrency = Math.Clamp(MaxConcurrency, MinConcurrency, MaxConcurrencyLimit);
+
+        if (!Enum.IsDefined(VideoQuality))
+        {
+            VideoQuality = VideoQuality.Best;
+        }
+
+        if (!Enum.IsDefined(AudioQuality))
+        {
+            AudioQuality = AudioQuality.BestVbr;
+        }
     }
 }

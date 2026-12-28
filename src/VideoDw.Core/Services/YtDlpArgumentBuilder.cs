@@ -48,15 +48,24 @@ public static class YtDlpArgumentBuilder
             args.AddRange([
                 "-x",
                 "--audio-format", "mp3",
-                "--audio-quality", "0",
+                "--audio-quality", request.AudioQuality.ToYtDlpArgument(),
                 "--embed-thumbnail",
                 "--add-metadata"
+            ]);
+        }
+        else if (request.VideoQuality.GetMaxHeight() is int maxHeight)
+        {
+            args.AddRange([
+                "-f", $"bv*[height<={maxHeight}]+ba/b[height<={maxHeight}]/b",
+                "-S", $"res:{maxHeight},ext:mp4:m4a",
+                "--merge-output-format", "mp4"
             ]);
         }
         else
         {
             args.AddRange([
-                "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+                "-f", "bv*+ba/b",
+                "-S", "res,ext:mp4:m4a",
                 "--merge-output-format", "mp4"
             ]);
         }
