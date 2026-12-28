@@ -6,9 +6,9 @@ Aplicación de escritorio para Windows (C# / WPF sobre .NET 10) diseñada para d
 
 - **Descarga MP3 (solo audio):** extrae audio en máxima calidad (`--audio-quality 0`) con carátula incrustada (`--embed-thumbnail`) y metadatos (`--add-metadata`).
 - **Descarga MP4 (vídeo):** selecciona la mejor pista de vídeo MP4 y audio M4A disponible y fusiona en contenedor MP4.
-- **Recorte opcional de fragmentos:** casilla «Descargar solo un fragmento» con tiempos `Inicio` y `Fin` en formato `MM:SS` o `HH:MM:SS` (admite rangos parciales), usando `--download-sections` y `--force-keyframes-at-cuts`, con sufijo limpio en el nombre de salida (`%(title)s [01-20_02-45].%(ext)s`).
-- **Cola de descargas simultáneas:** caja multilínea (limpia comillas, espacios, líneas vacías y duplicados), control de 1 a 4 descargas en paralelo (por defecto 2), progreso en tiempo real, velocidad/ETA, cancelación limpia del árbol de procesos, reintento y apertura directa de archivo/carpeta.
-- **Cero dependencias:** `yt-dlp.exe`, `ffmpeg.exe` y `ffprobe.exe` viajan incrustados dentro de `VideoDw.exe` y se extraen silenciosamente en `%LOCALAPPDATA%\VideoDw\bin` sin ensuciar la carpeta del ejecutable.
+- **Recorte opcional de fragmentos:** casilla «Descargar solo un fragmento» con selector visual numérico **`HH : MM : SS`** para **Inicio** y **Fin** (admite rangos parciales, flechas/rueda, vista previa y botón «Limpiar»), usando `--download-sections` y `--force-keyframes-at-cuts`, con sufijo limpio en el nombre de salida (`%(title)s [01-20_02-45].%(ext)s`).
+- **Cola de descargas simultáneas:** caja multilínea (limpia comillas, espacios, líneas vacías y duplicados), control de 1 a 4 descargas en paralelo (por defecto 2), progreso en tiempo real, velocidad/ETA, cancelación limpia del árbol de procesos, errores legibles en español, reintento y apertura directa de archivo/carpeta.
+- **Cero dependencias:** `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe` y `deno.exe` (runtime JS oficial para retos de YouTube) viajan incrustados dentro de `VideoDw.exe` y se extraen silenciosamente en `%LOCALAPPDATA%\VideoDw\bin` sin ensuciar la carpeta del ejecutable.
 - **Actualización interna de `yt-dlp`:** botón discreto en la barra superior que ejecuta `yt-dlp.exe -U` sin `winget` ni permisos de administrador, preservando la actualización entre reinicios.
 - **Soporte completo de Unicode:** rutas y títulos con tildes, `ñ`, `ç`, espacios y símbolos usando UTF-8 en todo el flujo.
 
@@ -50,7 +50,7 @@ Para **compilar** el proyecto en Windows 10/11 (x64):
 ## Cómo generar `VideoDw.exe` portable
 
 ```powershell
-# 1. Descargar y verificar (SHA-256) los binarios oficiales de yt-dlp, ffmpeg y ffprobe
+# 1. Descargar y verificar (SHA-256) los binarios oficiales de yt-dlp, ffmpeg, ffprobe y deno
 powershell -ExecutionPolicy Bypass -File scripts\bootstrap_dev.ps1
 
 # 2. Ejecutar pruebas unitarias

@@ -33,7 +33,9 @@ VideoDw/
 │   └── VideoDw/                     # Aplicación WPF de escritorio (net10.0-windows, win-x64)
 │       ├── App.xaml / App.xaml.cs   # Arranque GUI y modo CLI --extract-only para QA/Sandbox
 │       ├── MainWindow.xaml / .cs    # Interfaz en español, barra de título oscura Win11 y cierre seguro
-│       ├── Themes/DarkRedTheme.xaml # Tema oscuro Fluent con acento rojo adaptado al icono
+│       ├── Controls/
+│       │   └── TimeInputControl.*   # Selector visual HH : MM : SS para Inicio y Fin de recortes
+│       ├── Themes/DarkEmeraldTheme.xaml # Tema negro carbón y verde oscuro esmeralda
 │       ├── Converters/ValueConverters.cs # Conversores de visibilidad, estado y formato
 │       ├── ViewModels/
 │       │   ├── ObservableObject.cs  # Base INotifyPropertyChanged

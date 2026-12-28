@@ -7,7 +7,7 @@
 
 ## Reglas esenciales
 1. **Cero instaladores y cero dependencias externas:** el entregable es exclusivamente `dist/VideoDw.exe` (`win-x64`, `SelfContained=true`, `PublishSingleFile=true`, `IncludeNativeLibrariesForSelfExtract=true`, `EnableCompressionInSingleFile=true`). Prohibido crear MSI, MSIX o Inno Setup, o depender de `winget`, Python o `PATH` del sistema.
-2. **Binarios autocontenidos:** `yt-dlp.exe`, `ffmpeg.exe` y `ffprobe.exe` se descargan mediante `scripts/bootstrap_dev.ps1` (excluidos de Git), se incrustan comprimidos en GZip dentro de `VideoDw.exe` y se extraen silenciosamente en `%LOCALAPPDATA%\VideoDw\bin`.
+2. **Binarios autocontenidos:** `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe` y `deno.exe` (runtime JS oficial para retos de YouTube) se descargan con verificación SHA-256 mediante `scripts/bootstrap_dev.ps1` (excluidos de Git), se incrustan dentro de `VideoDw.exe` (`EnableCompressionInSingleFile=true`) y se extraen silenciosamente en `%LOCALAPPDATA%\VideoDw\bin` (caché de Deno aislada en `%LOCALAPPDATA%\VideoDw\deno-cache`).
 3. **UTF-8 y Unicode estrictos:** usa siempre `ProcessStartInfo.ArgumentList`, `--encoding utf-8`, `StandardOutputEncoding = Encoding.UTF8`, `StandardErrorEncoding = Encoding.UTF8`, `PYTHONIOENCODING=utf-8` y `PYTHONUTF8=1`.
 4. **Portabilidad absoluta del repositorio:** prohibido escribir rutas absolutas de un equipo local o credenciales en cualquier archivo versionado. Usa rutas relativas, `$PSScriptRoot` o variables de entorno (`%USERPROFILE%`, `%LOCALAPPDATA%`).
 5. **Sin alcance innecesario:** mantén la app enfocada exclusivamente en MP3, MP4, recorte opcional (`--download-sections` + `--force-keyframes-at-cuts`), cola concurrente (1-4), carpeta de destino configurable y actualización interna `yt-dlp -U`.

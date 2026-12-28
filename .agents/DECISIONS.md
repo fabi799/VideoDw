@@ -31,3 +31,11 @@
 ## ADR-008: Clasificación de errores legibles en español (`YtDlpErrorClassifier`)
 - **Decisión:** Traducir la salida de error de `yt-dlp` mediante `YtDlpErrorClassifier` a mensajes breves en español con acción recomendada (p. ej. «Actualizar yt-dlp» ante errores de extractor/403) y ofrecer un botón directo «Ver registro» en tareas fallidas.
 - **Motivo:** Evita exponer trazas crudas en inglés al usuario final manteniendo acceso inmediato al log técnico completo.
+
+## ADR-009: Runtime JS `deno.exe` embebido (`--js-runtimes deno:<ruta>`) y `DENO_DIR` aislado
+- **Decisión:** Incrustar el binario oficial estático `deno.exe` (`denoland/deno`) verificado por SHA-256 dentro de `VideoDw.exe`, extraerlo junto a `ffmpeg`/`ffprobe` en `%LOCALAPPDATA%\VideoDw\bin`, pasar `--no-js-runtimes --js-runtimes deno:<ruta_deno.exe>` a `yt-dlp` y fijar `DENO_DIR=%LOCALAPPDATA%\VideoDw\deno-cache`.
+- **Motivo:** `yt-dlp` requiere un runtime JS (Deno por defecto) para resolver los retos EJS/n-challenge de YouTube en vídeos musicales y protegidos; sin él fallan con `HTTP Error 403: Forbidden`. Embeberlo mantiene la portabilidad real sin dependencias externas.
+
+## ADR-010: Selector de recorte `HH : MM : SS` (`TimeInputControl`) y tema negro carbón + verde esmeralda
+- **Decisión:** Reemplazar los campos de texto libre de recorte por un control reutilizable de tres cuadros numéricos (`HH : MM : SS`) para Inicio y Fin con `TimeRangeParser.TryParseParts(...)`, y migrar la paleta a negro carbón (`#0D0F0E`/`#141816`) con acento verde oscuro esmeralda (`#0F7A54`/`#10B981`) en `Themes/DarkEmeraldTheme.xaml`.
+- **Motivo:** Elimina errores tipográficos de formato al recortar, soporta rangos parciales intuitivamente con vista previa en tiempo real y ofrece una estética oscura más sobria y elegante.

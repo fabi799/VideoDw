@@ -17,10 +17,10 @@
 
 ## 4. Convenciones C# / WPF / UI
 - `Nullable=enable` e `ImplicitUsings=enable` en todos los proyectos.
-- Interfaz completamente en **español**, minimalista, tema oscuro estilo Fluent/Windows 11 con paleta de acento roja adaptada a `assets/icon_source.png`.
+- Interfaz completamente en **español**, minimalista, tema oscuro estilo Fluent/Windows 11 en **negro carbón y verde oscuro esmeralda** (`Themes/DarkEmeraldTheme.xaml`).
 - No añadir funciones fuera del alcance acordado (sin navegador embebido, sin cuentas, sin listas de reproducción completas, sin conversores ajenos a MP3/MP4).
 
 ## 5. Portabilidad estricta del repositorio y seguridad
 - **Prohibido** dejar rutas absolutas de usuario local o letras de unidad específicas de un PC en código, scripts, `.wsb`, `AGENTS.md`, `HANDOFF.md` o `.agents/`. Usar siempre rutas relativas, `$PSScriptRoot` o variables de entorno (`%USERPROFILE%`, `%LOCALAPPDATA%`).
-- **Prohibido** versionar binarios descargados (`yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `src/VideoDw/EmbeddedBinaries/`), `dist/`, `bin/`, `obj/` o secretos/tokens (`.env`).
+- **Prohibido** versionar binarios descargados (`yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `deno.exe`, `src/VideoDw/EmbeddedBinaries/`), `dist/`, `bin/`, `obj/` o secretos/tokens (`.env`).
 - **Siempre** versionar `.agents/`, `AGENTS.md`, `HANDOFF.md`, `scripts/`, `sandbox/`, `assets/icon_source.png` y `assets/app.ico`.
