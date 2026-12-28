@@ -39,3 +39,7 @@
 ## ADR-010: Selector de recorte `HH : MM : SS` (`TimeInputControl`) y tema negro carbón + verde esmeralda
 - **Decisión:** Reemplazar los campos de texto libre de recorte por un control reutilizable de tres cuadros numéricos (`HH : MM : SS`) para Inicio y Fin con `TimeRangeParser.TryParseParts(...)`, y migrar la paleta a negro carbón (`#0D0F0E`/`#141816`) con acento verde oscuro esmeralda (`#0F7A54`/`#10B981`) en `Themes/DarkEmeraldTheme.xaml`.
 - **Motivo:** Elimina errores tipográficos de formato al recortar, soporta rangos parciales intuitivamente con vista previa en tiempo real y ofrece una estética oscura más sobria y elegante.
+
+## ADR-011: Selector de calidad MP4/MP3 (`VideoQuality` / `AudioQuality`) y reglas `-S res[:H],ext:mp4:m4a`
+- **Decisión:** Añadir `VideoQuality` (`Best`, `P2160`, `P1440`, `P1080`, `P720`, `P480`) y `AudioQuality` (`BestVbr`, `Kbps320`, `Kbps192`, `Kbps128`) en `DownloadRequest` y `AppSettings` (serializados como texto con fallback seguro para `settings.json` antiguos). Para MP4 `Máxima` usar `-f "bv*+ba/b" -S "res,ext:mp4:m4a" --merge-output-format mp4`, y con tope `H` usar `-f "bv*[height<=H]+ba/b[height<=H]/b" -S "res:H,ext:mp4:m4a" --merge-output-format mp4`.
+- **Motivo:** Permite alcanzar 1440p/4K reales en YouTube (donde los streams de mayor resolución suelen servirse en VP9/AV1) priorizando MP4/M4A nativos cuando existen a la misma altura, garantiza respetar el tope seleccionado con fallback automático y conserva la calidad individual de cada tarea añadida a la cola.

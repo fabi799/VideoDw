@@ -14,11 +14,13 @@ VideoDw/
 │   ├── VideoDw.Core/                # Biblioteca de dominio pura (net10.0), 100 % testeable
 │   │   ├── Models/
 │   │   │   ├── DownloadFormat.cs    # Enum Mp4 / Mp3
+│   │   │   ├── VideoQuality.cs      # Calidades MP4 (Máxima, 4K..480p) y etiquetas/topes
+│   │   │   ├── AudioQuality.cs      # Calidades MP3 (Máxima VBR, 320/192/128 kbps)
 │   │   │   ├── DownloadStatus.cs    # Estados de la cola (En cola..Error)
 │   │   │   ├── TimeRange.cs         # Rango de recorte, formato yt-dlp y sufijo de archivo
-│   │   │   ├── DownloadRequest.cs   # Solicitud inmutable de descarga
+│   │   │   ├── DownloadRequest.cs   # Solicitud inmutable de descarga (con calidad individual)
 │   │   │   ├── ProgressUpdate.cs    # Evento parseado de progreso/título/archivo final
-│   │   │   ├── AppSettings.cs       # Ajustes persistentes (carpeta y concurrencia 1-4)
+│   │   │   ├── AppSettings.cs       # Ajustes persistentes (carpeta, concurrencia y calidades)
 │   │   │   └── BinariesManifest.cs  # Esquema JSON de binaries-manifest.json
 │   │   └── Services/
 │   │       ├── UrlParser.cs         # Limpieza multilínea, comillas, espacios y deduplicación
