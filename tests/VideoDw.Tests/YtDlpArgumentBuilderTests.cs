@@ -11,7 +11,7 @@ public sealed class YtDlpArgumentBuilderTests
     [InlineData(AudioQuality.Kbps320, "320K", "320k")]
     [InlineData(AudioQuality.Kbps192, "192K", "192k")]
     [InlineData(AudioQuality.Kbps128, "128K", "128k")]
-    public void BuildArguments_Mp3AllQualities_MatchesExactFlagsAndFilenameTag(
+    public void BuildArguments_Mp3AllQualities_UsesPathsHomeTempAndRelativeOutputTemplate(
         AudioQuality audioQuality,
         string expectedQualityArg,
         string expectedFilenameTag)
@@ -26,11 +26,16 @@ public sealed class YtDlpArgumentBuilderTests
             AudioQuality: audioQuality);
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir, tempDir);
+        var pathValues = GetOptionValues(args, "--paths");
+        var outputTemplate = args[IndexOf(args, "-o") + 1];
 
         Assert.Contains("--no-playlist", args);
         Assert.Equal("150", args[IndexOf(args, "--trim-filenames") + 1]);
         Assert.Equal("!is_live", args[IndexOf(args, "--match-filter") + 1]);
-        Assert.Equal($"temp:{tempDir}", args[IndexOf(args, "--paths") + 1]);
+        Assert.Contains($"home:{outDir}", pathValues);
+        Assert.Contains($"temp:{tempDir}", pathValues);
+        Assert.False(Path.IsPathRooted(outputTemplate));
+        Assert.Equal($"%(title)s [{expectedFilenameTag}].%(ext)s", outputTemplate);
         Assert.Contains("-x", args);
         Assert.Equal("mp3", args[IndexOf(args, "--audio-format") + 1]);
         Assert.Equal(expectedQualityArg, args[IndexOf(args, "--audio-quality") + 1]);
@@ -44,7 +49,6 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Contains("--progress", args);
         Assert.Contains("--no-simulate", args);
         Assert.DoesNotContain("--download-sections", args);
-        Assert.Equal(Path.Combine(outDir, $"%(title)s [{expectedFilenameTag}].%(ext)s"), args[IndexOf(args, "-o") + 1]);
         Assert.Equal(request.Url, args[^1]);
     }
 
@@ -60,17 +64,20 @@ public sealed class YtDlpArgumentBuilderTests
             VideoQuality: VideoQuality.Best);
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
+        var pathValues = GetOptionValues(args, "--paths");
+        var outputTemplate = args[IndexOf(args, "-o") + 1];
 
         Assert.Contains("--no-playlist", args);
         Assert.Equal("150", args[IndexOf(args, "--trim-filenames") + 1]);
         Assert.Equal("!is_live", args[IndexOf(args, "--match-filter") + 1]);
+        Assert.Equal(["home:" + outDir], pathValues);
         Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
         Assert.Equal("res,vcodec:h264,acodec:aac,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal("mp4", args[IndexOf(args, "--merge-output-format") + 1]);
-        Assert.Equal(Path.Combine(outDir, "%(title)s [Máxima].%(ext)s"), args[IndexOf(args, "-o") + 1]);
+        Assert.False(Path.IsPathRooted(outputTemplate));
+        Assert.Equal("%(title)s [Máxima].%(ext)s", outputTemplate);
         Assert.DoesNotContain("-x", args);
         Assert.DoesNotContain("--download-sections", args);
-        Assert.DoesNotContain("--paths", args);
     }
 
     [Theory]
@@ -94,12 +101,16 @@ public sealed class YtDlpArgumentBuilderTests
             VideoQuality: videoQuality);
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir, tempDir);
+        var pathValues = GetOptionValues(args, "--paths");
+        var outputTemplate = args[IndexOf(args, "-o") + 1];
 
         Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
         Assert.Equal($"res:{expectedHeight},vcodec:h264,acodec:aac,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal("mp4", args[IndexOf(args, "--merge-output-format") + 1]);
-        Assert.Equal($"temp:{tempDir}", args[IndexOf(args, "--paths") + 1]);
-        Assert.Equal(Path.Combine(outDir, $"%(title)s [{expectedFilenameTag}].%(ext)s"), args[IndexOf(args, "-o") + 1]);
+        Assert.Contains($"home:{outDir}", pathValues);
+        Assert.Contains($"temp:{tempDir}", pathValues);
+        Assert.False(Path.IsPathRooted(outputTemplate));
+        Assert.Equal($"%(title)s [{expectedFilenameTag}].%(ext)s", outputTemplate);
         Assert.Contains("--no-js-runtimes", args);
         Assert.Equal($"deno:{Path.Combine(binDir, "deno.exe")}", args[IndexOf(args, "--js-runtimes") + 1]);
     }
@@ -143,14 +154,14 @@ public sealed class YtDlpArgumentBuilderTests
             VideoQuality: VideoQuality.P1080);
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
+        var outputTemplate = args[IndexOf(args, "-o") + 1];
 
         Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
         Assert.Equal("res:1080,vcodec:h264,acodec:aac,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal(expectedSection, args[IndexOf(args, "--download-sections") + 1]);
         Assert.Contains("--force-keyframes-at-cuts", args);
-        Assert.Equal(
-            Path.Combine(outDir, $"%(title)s [{expectedSuffix}] [1080p].%(ext)s"),
-            args[IndexOf(args, "-o") + 1]);
+        Assert.False(Path.IsPathRooted(outputTemplate));
+        Assert.Equal($"%(title)s [{expectedSuffix}] [1080p].%(ext)s", outputTemplate);
 
         var invalidFileChars = Path.GetInvalidFileNameChars();
         Assert.DoesNotContain(expectedSuffix, c => invalidFileChars.Contains(c));
@@ -171,13 +182,26 @@ public sealed class YtDlpArgumentBuilderTests
             AudioQuality: AudioQuality.Kbps320);
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
+        var outputTemplate = args[IndexOf(args, "-o") + 1];
 
         Assert.Equal("320K", args[IndexOf(args, "--audio-quality") + 1]);
         Assert.Equal("*01:02:03-01:05:10", args[IndexOf(args, "--download-sections") + 1]);
         Assert.Contains("--force-keyframes-at-cuts", args);
-        Assert.Equal(
-            Path.Combine(outDir, "%(title)s [01-02-03_01-05-10] [320k].%(ext)s"),
-            args[IndexOf(args, "-o") + 1]);
+        Assert.False(Path.IsPathRooted(outputTemplate));
+        Assert.Equal("%(title)s [01-02-03_01-05-10] [320k].%(ext)s", outputTemplate);
+    }
+
+    private static List<string> GetOptionValues(IReadOnlyList<string> args, string option)
+    {
+        var values = new List<string>();
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i] == option)
+            {
+                values.Add(args[i + 1]);
+            }
+        }
+        return values;
     }
 
     private static int IndexOf(IReadOnlyList<string> list, string item)

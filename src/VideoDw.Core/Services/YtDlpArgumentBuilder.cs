@@ -45,7 +45,8 @@ public static class YtDlpArgumentBuilder
             "--progress-template", $"download:{ProgressPrefix}%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
             "--no-simulate",
             "--print", $"before_dl:{TitlePrefix}%(title)s",
-            "--print", $"after_move:{FilePrefix}%(filepath)s"
+            "--print", $"after_move:{FilePrefix}%(filepath)s",
+            "--paths", $"home:{request.OutputDirectory}"
         };
 
         if (!string.IsNullOrWhiteSpace(tempDirectory))
@@ -92,15 +93,11 @@ public static class YtDlpArgumentBuilder
             args.Add(range.ToYtDlpSection());
             args.Add("--force-keyframes-at-cuts");
 
-            outputTemplate = Path.Combine(
-                request.OutputDirectory,
-                $"%(title)s [{range.ToFilenameSuffix()}] [{qualityTag}].%(ext)s");
+            outputTemplate = $"%(title)s [{range.ToFilenameSuffix()}] [{qualityTag}].%(ext)s";
         }
         else
         {
-            outputTemplate = Path.Combine(
-                request.OutputDirectory,
-                $"%(title)s [{qualityTag}].%(ext)s");
+            outputTemplate = $"%(title)s [{qualityTag}].%(ext)s";
         }
 
         args.Add("-o");

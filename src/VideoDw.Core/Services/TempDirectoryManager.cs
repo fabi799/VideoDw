@@ -2,6 +2,8 @@ namespace VideoDw.Core.Services;
 
 public static class TempDirectoryManager
 {
+    public static readonly TimeSpan DefaultStaleAge = TimeSpan.FromHours(2);
+
     public static string GetTempRootDirectory()
     {
         var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
@@ -44,7 +46,11 @@ public static class TempDirectoryManager
         }
     }
 
-    public static void CleanupStaleDirectories(string? tempRootOverride = null)
+    /// <summary>
+    /// Cleans up orphaned task temp directories older than <paramref name="maxAge"/> (default 2 hours)
+    /// so opening a second VideoDw window never deletes temp files of an active download.
+    /// </summary>
+    public static void CleanupStaleDirectories(string? tempRootOverride = null, TimeSpan? maxAge = null)
     {
         var root = string.IsNullOrWhiteSpace(tempRootOverride) ? GetTempRootDirectory() : tempRootOverride;
         if (!Directory.Exists(root))
@@ -52,16 +58,51 @@ public static class TempDirectoryManager
             return;
         }
 
+        var threshold = maxAge ?? DefaultStaleAge;
+        var nowUtc = DateTime.UtcNow;
+
         try
         {
             foreach (var subDir in Directory.EnumerateDirectories(root))
             {
-                TryDeleteDirectory(subDir);
+                try
+                {
+                    var latestWriteUtc = GetLatestActivityUtc(subDir);
+                    if (nowUtc - latestWriteUtc > threshold)
+                    {
+                        TryDeleteDirectory(subDir);
+                    }
+                }
+                catch
+                {
+                    // Never disrupt startup or another running instance
+                }
             }
         }
         catch
         {
             // Non-fatal startup cleanup
         }
+    }
+
+    private static DateTime GetLatestActivityUtc(string directoryPath)
+    {
+        var latest = Directory.GetLastWriteTimeUtc(directoryPath);
+        try
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(directoryPath, "*", SearchOption.AllDirectories))
+            {
+                var entryTime = File.GetLastWriteTimeUtc(entry);
+                if (entryTime > latest)
+                {
+                    latest = entryTime;
+                }
+            }
+        }
+        catch
+        {
+            // Best-effort scan
+        }
+        return latest;
     }
 }

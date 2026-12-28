@@ -47,7 +47,7 @@
 ## ADR-012: Endurecimiento de casos límite en `v1.2.3` (Shorts/H.264+AAC, `--paths temp:`, `MAX_PATH`, directos, playlists y antivirus)
 - **Decisión:**
   1. Usar `-f "bv*+ba/b"` con `-S "res[:H],vcodec:h264,acodec:aac,ext:mp4:m4a"` en lugar de `height<=H` estricto.
-  2. Aislar temporales por tarea con `--paths "temp:%LOCALAPPDATA%\VideoDw\tmp\<taskId>"` (`TempDirectoryManager`), limpiando en `finally` y al arrancar.
+  2. Aislar temporales por tarea pasando `--paths "home:<carpeta_salida>"`, `--paths "temp:%LOCALAPPDATA%\VideoDw\tmp\<taskId>"` y `-o` estrictamente **relativo** (`%(title)s [1080p].%(ext)s`) para que `yt-dlp` nunca ignore `--paths`; borrar en `finally` y limpiar al arrancar solo carpetas inactivas con antigüedad `> 2 h` (`TempDirectoryManager`) para seguridad con múltiples ventanas abiertas.
   3. Añadir `--trim-filenames 150` y `--match-filter "!is_live"` (capturando `does not pass filter` en stdout incluso con código de salida `0`).
   4. Detectar playlists puras (`/playlist?list=...`) en `UrlParser.IsPurePlaylistUrl`, excepciones `UnauthorizedAccessException`/`Win32Exception` en `YtDlpErrorClassifier.ClassifyException` y valores de enum inválidos en `SafeEnumJsonConverter<T>`.
 - **Motivo:** Evita degradar YouTube Shorts verticales (`1080×1920`), maximiza compatibilidad en reproductores de Windows (H.264 + AAC), elimina colisiones en descargas paralelas del mismo vídeo y ofrece mensajes claros en español ante límites de Windows, directos en emisión, playlists o antivirus.

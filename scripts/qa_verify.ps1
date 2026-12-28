@@ -23,7 +23,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $slnPath = Join-Path $repoRoot 'VideoDw.sln'
 $exePath = Join-Path $repoRoot 'dist\VideoDw.exe'
 
-Write-Host '=== VideoDw: QA Automatizado v1.2.3 ===' -ForegroundColor Cyan
+Write-Host '=== VideoDw: QA Automatizado v1.2.4 ===' -ForegroundColor Cyan
 
 # 1. Pruebas unitarias xUnit
 Write-Host "`n[1/8] Ejecutando pruebas unitarias xUnit..." -ForegroundColor Cyan
@@ -217,32 +217,41 @@ try {
     }
     Write-Host ("  [OK] Mismo video en 2 calidades MP3 (misma carpeta): '{0}' ({1:N2} s) + '{2}' ({3} kbps)" -f $mp3BestFile.Name, $mp3Dur, $mp3LowFile.Name, $audioBitrateKbps) -ForegroundColor Green
 
-    # 5b. MP4 (Maxima + tope 480p del MISMO video en la MISMA carpeta con -S Shorts-safe y H.264/AAC)
+    # 5b. MP4 (Maxima + tope 480p del MISMO video en la MISMA carpeta con --paths home: y verificacion ffprobe de min(w,h)<=480 + h264/aac)
     Invoke-YtDlpTest -Label 'Descarga MP4 (Maxima)' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--trim-filenames', '150', '--match-filter', '!is_live',
         '--ffmpeg-location', $binDir, '--no-js-runtimes', '--js-runtimes', $denoArg,
+        '--paths', "home:$mp4Dir",
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*+ba/b', '-S', 'res,vcodec:h264,acodec:aac,ext:mp4:m4a', '--merge-output-format', 'mp4',
-        '-o', (Join-Path $mp4Dir '%(title)s [Máxima].%(ext)s'),
+        '-o', '%(title)s [Máxima].%(ext)s',
         $url2
     ) | Out-Null
     Invoke-YtDlpTest -Label 'Descarga MP4 (480p misma carpeta)' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--trim-filenames', '150', '--match-filter', '!is_live',
         '--ffmpeg-location', $binDir, '--no-js-runtimes', '--js-runtimes', $denoArg,
+        '--paths', "home:$mp4Dir",
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*+ba/b', '-S', 'res:480,vcodec:h264,acodec:aac,ext:mp4:m4a', '--merge-output-format', 'mp4',
-        '-o', (Join-Path $mp4Dir '%(title)s [480p].%(ext)s'),
+        '-o', '%(title)s [480p].%(ext)s',
         $url2
     ) | Out-Null
     $mp4BestFile = Get-ChildItem -LiteralPath $mp4Dir -Filter '*[Máxima].mp4' | Select-Object -First 1
     $mp4CapFile = Get-ChildItem -LiteralPath $mp4Dir -Filter '*[480p].mp4' | Select-Object -First 1
     if (-not $mp4BestFile -or -not $mp4CapFile) { throw 'No se generaron ambos MP4 del mismo video en distintas calidades.' }
-    $heightStr = (& $ffprobe -v error -select_streams v:0 -show_entries stream=height -of default=nw=1:nk=1 $mp4CapFile.FullName | Select-Object -First 1).Trim()
-    $videoHeight = [int]$heightStr
-    if ($videoHeight -le 0 -or $videoHeight -gt 480) {
-        throw "Altura de video fuera del tope 480p: $videoHeight px."
+    $vInfo = (& $ffprobe -v error -select_streams v:0 -show_entries stream=width,height,codec_name -of csv=p=0 $mp4CapFile.FullName | Select-Object -First 1).Trim().Split(',')
+    $aCodec = (& $ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=nw=1:nk=1 $mp4CapFile.FullName | Select-Object -First 1).Trim()
+    $vCodec = $vInfo[0].Trim()
+    $vWidth = [int]$vInfo[1].Trim()
+    $vHeight = [int]$vInfo[2].Trim()
+    $shortSide = [Math]::Min($vWidth, $vHeight)
+    if ($shortSide -le 0 -or $shortSide -gt 480) {
+        throw "Lado corto de video fuera del tope 480p: ${vWidth}x${vHeight} (min=$shortSide)."
     }
-    Write-Host ("  [OK] Mismo video en 2 calidades MP4 (misma carpeta): '{0}' + '{1}' (height={2}p <= 480p)" -f $mp4BestFile.Name, $mp4CapFile.Name, $videoHeight) -ForegroundColor Green
+    if ($vCodec -ne 'h264' -or $aCodec -ne 'aac') {
+        throw "Codecs inesperados en TEST VIDEO 480p: video=$vCodec, audio=$aCodec (esperado h264 + aac)."
+    }
+    Write-Host ("  [OK] Mismo video en 2 calidades MP4: '{0}' + '{1}' ({2}x{3}, min={4}p<=480p, {5}+{6})" -f $mp4BestFile.Name, $mp4CapFile.Name, $vWidth, $vHeight, $shortSide, $vCodec, $aCodec) -ForegroundColor Green
 
     # 5b-bis. Video musical protegido (rc-PocF6-9o) con Deno embebido (sin 403 ni warning JS runtime)
     $musicRes = Invoke-YtDlpTest -Label 'Video musical protegido (Deno)' -YtArgs @(
@@ -345,10 +354,56 @@ try {
     Remove-Item -LiteralPath $cancelDir -Recurse -Force
     Write-Host '  [OK] Cancelacion limpia: 0 procesos huerfanos (yt-dlp/ffmpeg/deno) y 0 archivos bloqueados.' -ForegroundColor Green
 
-    # 7. Descarga simultanea del MISMO video en MP4 y MP3 en la MISMA carpeta con --paths temp:<aislado> + limpieza tmp/
-    Write-Host "`n[7/8] Probando descarga simultanea del mismo video (MP4 + MP3) con carpetas temporales aisladas..." -ForegroundColor Cyan
-    $parSameDir = Join-Path $outputDir 'Paralelo_MismoVideo'
+    # 7. Verificacion real de --paths home: + temp: (los .part se escriben en tmp/ y NO en salida) + descarga paralela mismo video
+    Write-Host "`n[7/8] Probando --paths home:+temp: reales y descarga paralela del mismo video (MP4 + MP3)..." -ForegroundColor Cyan
     $tmpRoot = Join-Path $isolatedLocalAppData 'VideoDw\tmp'
+
+    # 7a. Comprobar empiricamente que .part se escribe en temp: y no en home:
+    $probeHome = Join-Path $outputDir 'Probe_Home_Clean'
+    $probeTmp = Join-Path $tmpRoot 'probe_temp_check'
+    New-Item -ItemType Directory -Path $probeHome, $probeTmp -Force | Out-Null
+
+    $probePsi = New-Object System.Diagnostics.ProcessStartInfo
+    $probePsi.FileName = $ytDlp
+    $probePsi.UseShellExecute = $false
+    $probePsi.RedirectStandardOutput = $true
+    $probePsi.RedirectStandardError = $true
+    $probePsi.CreateNoWindow = $true
+    $probePsi.EnvironmentVariables['DENO_DIR'] = $denoCacheDir
+    $probePsi.Arguments = "--no-playlist --encoding utf-8 --ffmpeg-location `"$binDir`" --no-js-runtimes --js-runtimes `"$denoArg`" --paths `"home:$probeHome`" --paths `"temp:$probeTmp`" -r 80K -f `"bv*+ba/b`" --merge-output-format mp4 -o `"%(title)s [probe].%(ext)s`" $url2"
+    $probeProc = [System.Diagnostics.Process]::Start($probePsi)
+    $null = $probeProc.StandardOutput.ReadToEndAsync()
+    $null = $probeProc.StandardError.ReadToEndAsync()
+
+    $sawTempFile = $false
+    $homeHadTempFile = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 250
+        $tmpEntries = @(Get-ChildItem -LiteralPath $probeTmp -File -ErrorAction SilentlyContinue)
+        $homeEntries = @(Get-ChildItem -LiteralPath $probeHome -File -ErrorAction SilentlyContinue)
+        if ($homeEntries.Count -gt 0 -and ($homeEntries | Where-Object { $_.Name -like '*.part' -or $_.Name -like '*.f*.*' })) {
+            $homeHadTempFile = $true
+        }
+        if ($tmpEntries.Count -gt 0) {
+            $sawTempFile = $true
+            break
+        }
+        if ($probeProc.HasExited) { break }
+    }
+    if (-not $probeProc.HasExited) {
+        & taskkill /PID $probeProc.Id /T /F 2>&1 | Out-Null
+        $probeProc.WaitForExit(5000) | Out-Null
+    }
+    $probeProc.Dispose()
+    Start-Sleep -Milliseconds 300
+    Remove-Item -LiteralPath $probeTmp, $probeHome -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $sawTempFile -or $homeHadTempFile) {
+        throw "Verificacion de --paths temp: fallo (sawTempFile=$sawTempFile, homeHadTempFile=$homeHadTempFile)."
+    }
+    Write-Host '  [OK] Confirmado en disco: temporales (.part) creados en tmp/ y 0 temporales en carpeta de salida.' -ForegroundColor Green
+
+    # 7b. Descarga paralela del MISMO video en MP4 y MP3 en la MISMA carpeta con --paths home: + temp: aislados
+    $parSameDir = Join-Path $outputDir 'Paralelo_MismoVideo'
     $tmpTask1 = Join-Path $tmpRoot 'task_mp4_parallel'
     $tmpTask2 = Join-Path $tmpRoot 'task_mp3_parallel'
     New-Item -ItemType Directory -Path $parSameDir, $tmpTask1, $tmpTask2 -Force | Out-Null
@@ -360,9 +415,9 @@ try {
         $env:DENO_DIR = $denoCache
         & $yt --no-playlist --encoding utf-8 --trim-filenames 150 --match-filter '!is_live' `
             --ffmpeg-location $bin --no-js-runtimes --js-runtimes "deno:$denoExe" `
-            --paths "temp:$tmpDir" --newline --progress --no-simulate `
+            --paths "home:$dst" --paths "temp:$tmpDir" --newline --progress --no-simulate `
             -f 'bv*+ba/b' -S 'res:480,vcodec:h264,acodec:aac,ext:mp4:m4a' --merge-output-format mp4 `
-            -o (Join-Path $dst '%(title)s [480p].%(ext)s') $u 2>&1
+            -o '%(title)s [480p].%(ext)s' $u 2>&1
         return $LASTEXITCODE
     } -ArgumentList $ytDlp, $binDir, $deno, $denoCacheDir, $tmpTask1, $parSameDir, $url1
 
@@ -373,9 +428,9 @@ try {
         $env:DENO_DIR = $denoCache
         & $yt --no-playlist --encoding utf-8 --trim-filenames 150 --match-filter '!is_live' `
             --ffmpeg-location $bin --no-js-runtimes --js-runtimes "deno:$denoExe" `
-            --paths "temp:$tmpDir" --newline --progress --no-simulate `
+            --paths "home:$dst" --paths "temp:$tmpDir" --newline --progress --no-simulate `
             -x --audio-format mp3 --audio-quality 0 --embed-thumbnail --add-metadata `
-            -o (Join-Path $dst '%(title)s [Máxima].%(ext)s') $u 2>&1
+            -o '%(title)s [Máxima].%(ext)s' $u 2>&1
         return $LASTEXITCODE
     } -ArgumentList $ytDlp, $binDir, $deno, $denoCacheDir, $tmpTask2, $parSameDir, $url1
 
@@ -424,7 +479,7 @@ try {
     }
     Write-Host '  [OK] sandbox/run_sandbox.ps1 genero y valido .wsb dinamico con rutas absolutas.' -ForegroundColor Green
 
-    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.2.3 PASARON CORRECTAMENTE ===" -ForegroundColor Green
+    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.2.4 PASARON CORRECTAMENTE ===" -ForegroundColor Green
 }
 finally {
     if (-not $KeepTempFiles -and (Test-Path -LiteralPath $qaRoot)) {

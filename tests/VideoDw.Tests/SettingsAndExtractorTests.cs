@@ -86,15 +86,25 @@ public sealed class SettingsAndExtractorTests : IDisposable
     }
 
     [Fact]
-    public void TempDirectoryManager_CreatesDeletesAndCleansStaleDirectories()
+    public void TempDirectoryManager_DeletesOnlyStaleDirectoriesAndPreservesActiveOnes()
     {
         var tmpRoot = Path.Combine(_tempRoot, "tmp_root");
         var staleDir = TempDirectoryManager.CreateTaskTempDirectory(Guid.NewGuid(), tmpRoot);
-        File.WriteAllText(Path.Combine(staleDir, "leftover.part"), "partial");
+        var activeDir = TempDirectoryManager.CreateTaskTempDirectory(Guid.NewGuid(), tmpRoot);
 
-        Assert.True(Directory.Exists(staleDir));
-        TempDirectoryManager.CleanupStaleDirectories(tmpRoot);
+        var staleFile = Path.Combine(staleDir, "leftover.part");
+        var activeFile = Path.Combine(activeDir, "active.part");
+        File.WriteAllText(staleFile, "old");
+        File.WriteAllText(activeFile, "active");
+
+        var threeHoursAgo = DateTime.UtcNow.AddHours(-3);
+        File.SetLastWriteTimeUtc(staleFile, threeHoursAgo);
+        Directory.SetLastWriteTimeUtc(staleDir, threeHoursAgo);
+
+        TempDirectoryManager.CleanupStaleDirectories(tmpRoot, TimeSpan.FromHours(2));
+
         Assert.False(Directory.Exists(staleDir));
+        Assert.True(Directory.Exists(activeDir));
     }
 
     [Fact]

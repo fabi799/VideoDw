@@ -49,6 +49,7 @@ public sealed class UrlParserTests
     [Theory]
     [InlineData("https://www.youtube.com/playlist?list=PL1234567890", true)]
     [InlineData("https://youtube.com/playlist?list=RDCLAK5uy_abc", true)]
+    [InlineData("https://m.youtube.com/playlist?list=PLmobile123", true)]
     [InlineData("https://music.youtube.com/playlist?list=PLxyz", true)]
     [InlineData("https://www.youtube.com/watch?v=rc-PocF6-9o&list=RDrc-PocF6-9o&start_radio=1", false)]
     [InlineData("https://www.youtube.com/shorts/abc123XYZ", false)]
