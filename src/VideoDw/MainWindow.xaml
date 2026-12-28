@@ -122,9 +122,10 @@
                     </TextBlock>
                 </Grid>
 
-                <!-- Format + Clip Toggle + Main Action Button -->
+                <!-- Format + Quality + Clip Toggle + Main Action Button -->
                 <Grid Margin="0,12,0,0">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -149,16 +150,33 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Quality Selector -->
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="12,0,0,0">
+                        <TextBlock Text="Calidad:"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,7,0" />
+                        <ComboBox Style="{StaticResource DarkComboBox}"
+                                  ItemsSource="{Binding CurrentQualityOptions}"
+                                  SelectedItem="{Binding SelectedQualityOption, Mode=TwoWay}"
+                                  DisplayMemberPath="Label"
+                                  Width="136"
+                                  ToolTip="Selecciona la calidad para el formato actual (se recuerda por separado para MP4 y MP3)" />
+                    </StackPanel>
+
                     <!-- Optional Clipping Toggle -->
-                    <CheckBox Grid.Column="1"
+                    <CheckBox Grid.Column="2"
                               Content="Descargar solo un fragmento"
                               Style="{StaticResource DarkCheckBox}"
                               IsChecked="{Binding IsClipEnabled}"
-                              Margin="18,0,12,0"
+                              Margin="14,0,10,0"
                               VerticalAlignment="Center" />
 
                     <!-- Primary Button -->
-                    <Button Grid.Column="2"
+                    <Button Grid.Column="3"
                             Content="Añadir / Descargar"
                             Style="{StaticResource PrimaryAccentButton}"
                             Command="{Binding AddDownloadsCommand}" />

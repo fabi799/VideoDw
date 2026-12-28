@@ -36,7 +36,9 @@ public sealed class DownloadItemViewModel : ObservableObject
     public DownloadRequest Request { get; }
     public string Url => Request.Url;
     public DownloadFormat Format => Request.Format;
-    public string FormatBadge => Format == DownloadFormat.Mp3 ? "MP3" : "MP4";
+    public string FormatBadge => Format == DownloadFormat.Mp3
+        ? $"MP3 · {Request.AudioQuality.ToShortBadge()}"
+        : $"MP4 · {Request.VideoQuality.ToShortBadge()}";
     public string ClipBadge => Request.TimeRange is { IsEmpty: false } r ? r.ToDisplayString() : string.Empty;
     public bool HasClip => !string.IsNullOrEmpty(ClipBadge);
 

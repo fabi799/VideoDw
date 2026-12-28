@@ -10,6 +10,11 @@ using VideoDw.Core.Services;
 
 namespace VideoDw.ViewModels;
 
+public sealed record QualityOption(
+    string Label,
+    VideoQuality? VideoQuality = null,
+    AudioQuality? AudioQuality = null);
+
 public sealed class MainViewModel : ObservableObject
 {
     private const int MaxLogLines = 1500;
@@ -27,6 +32,8 @@ public sealed class MainViewModel : ObservableObject
 
     private string _urlsInput = string.Empty;
     private DownloadFormat _selectedFormat = DownloadFormat.Mp4;
+    private VideoQuality _selectedVideoQuality = VideoQuality.Best;
+    private AudioQuality _selectedAudioQuality = AudioQuality.BestVbr;
     private bool _isClipEnabled;
     private string _clipStartHours = string.Empty;
     private string _clipStartMinutes = string.Empty;
@@ -52,6 +59,8 @@ public sealed class MainViewModel : ObservableObject
         var settings = _settingsService.Load();
         _outputDirectory = settings.OutputDirectory;
         _maxConcurrency = settings.MaxConcurrency;
+        _selectedVideoQuality = settings.VideoQuality;
+        _selectedAudioQuality = settings.AudioQuality;
 
         try
         {
@@ -87,6 +96,61 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<DownloadItemViewModel> Downloads { get; } = [];
     public IReadOnlyList<int> ConcurrencyOptions { get; } = [1, 2, 3, 4];
 
+    public IReadOnlyList<QualityOption> VideoQualityOptions { get; } =
+    [
+        new(VideoQuality.Best.ToDisplayLabel(), VideoQuality: VideoQuality.Best),
+        new(VideoQuality.P2160.ToDisplayLabel(), VideoQuality: VideoQuality.P2160),
+        new(VideoQuality.P1440.ToDisplayLabel(), VideoQuality: VideoQuality.P1440),
+        new(VideoQuality.P1080.ToDisplayLabel(), VideoQuality: VideoQuality.P1080),
+        new(VideoQuality.P720.ToDisplayLabel(), VideoQuality: VideoQuality.P720),
+        new(VideoQuality.P480.ToDisplayLabel(), VideoQuality: VideoQuality.P480)
+    ];
+
+    public IReadOnlyList<QualityOption> AudioQualityOptions { get; } =
+    [
+        new(AudioQuality.BestVbr.ToDisplayLabel(), AudioQuality: AudioQuality.BestVbr),
+        new(AudioQuality.Kbps320.ToDisplayLabel(), AudioQuality: AudioQuality.Kbps320),
+        new(AudioQuality.Kbps192.ToDisplayLabel(), AudioQuality: AudioQuality.Kbps192),
+        new(AudioQuality.Kbps128.ToDisplayLabel(), AudioQuality: AudioQuality.Kbps128)
+    ];
+
+    public IReadOnlyList<QualityOption> CurrentQualityOptions =>
+        SelectedFormat == DownloadFormat.Mp4 ? VideoQualityOptions : AudioQualityOptions;
+
+    public QualityOption SelectedQualityOption
+    {
+        get => SelectedFormat == DownloadFormat.Mp4
+            ? VideoQualityOptions.FirstOrDefault(o => o.VideoQuality == _selectedVideoQuality) ?? VideoQualityOptions[0]
+            : AudioQualityOptions.FirstOrDefault(o => o.AudioQuality == _selectedAudioQuality) ?? AudioQualityOptions[0];
+        set
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            if (SelectedFormat == DownloadFormat.Mp4 && value.VideoQuality.HasValue)
+            {
+                if (SetProperty(ref _selectedVideoQuality, value.VideoQuality.Value, nameof(SelectedVideoQuality)))
+                {
+                    OnPropertyChanged(nameof(SelectedQualityOption));
+                    SaveSettings();
+                }
+            }
+            else if (SelectedFormat == DownloadFormat.Mp3 && value.AudioQuality.HasValue)
+            {
+                if (SetProperty(ref _selectedAudioQuality, value.AudioQuality.Value, nameof(SelectedAudioQuality)))
+                {
+                    OnPropertyChanged(nameof(SelectedQualityOption));
+                    SaveSettings();
+                }
+            }
+        }
+    }
+
+    public VideoQuality SelectedVideoQuality => _selectedVideoQuality;
+    public AudioQuality SelectedAudioQuality => _selectedAudioQuality;
+
     public string UrlsInput
     {
         get => _urlsInput;
@@ -102,7 +166,14 @@ public sealed class MainViewModel : ObservableObject
     public DownloadFormat SelectedFormat
     {
         get => _selectedFormat;
-        set => SetProperty(ref _selectedFormat, value);
+        set
+        {
+            if (SetProperty(ref _selectedFormat, value))
+            {
+                OnPropertyChanged(nameof(CurrentQualityOptions));
+                OnPropertyChanged(nameof(SelectedQualityOption));
+            }
+        }
     }
 
     public bool IsClipEnabled
@@ -383,7 +454,13 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var url in urls)
         {
-            var req = new DownloadRequest(url, SelectedFormat, OutputDirectory, range);
+            var req = new DownloadRequest(
+                url,
+                SelectedFormat,
+                OutputDirectory,
+                range,
+                SelectedVideoQuality,
+                SelectedAudioQuality);
             var item = new DownloadItemViewModel(req, CancelItem, RetryItem, RemoveItem, () => IsLogExpanded = true);
             Downloads.Insert(0, item);
         }
@@ -749,7 +826,9 @@ public sealed class MainViewModel : ObservableObject
         _settingsService.Save(new AppSettings
         {
             OutputDirectory = OutputDirectory,
-            MaxConcurrency = MaxConcurrency
+            MaxConcurrency = MaxConcurrency,
+            VideoQuality = _selectedVideoQuality,
+            AudioQuality = _selectedAudioQuality
         });
     }
 
