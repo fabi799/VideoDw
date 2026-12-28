@@ -70,6 +70,7 @@ public sealed class SettingsAndExtractorTests : IDisposable
         Assert.Equal(bundle.YtBytes, await File.ReadAllBytesAsync(info.YtDlpPath));
         Assert.Equal(bundle.FfBytes, await File.ReadAllBytesAsync(info.FfmpegPath));
         Assert.Equal(bundle.FpBytes, await File.ReadAllBytesAsync(info.FfprobePath));
+        Assert.Equal(bundle.DenoBytes, await File.ReadAllBytesAsync(info.DenoPath));
     }
 
     [Fact]
@@ -80,15 +81,17 @@ public sealed class SettingsAndExtractorTests : IDisposable
         var extractor = CreateExtractor(binDir, bundle, localVersion: "2026.12.12");
 
         var first = await extractor.EnsureExtractedAsync();
-        // Corrupt yt-dlp (0 bytes) and ffmpeg (invalid bytes)
+        // Corrupt yt-dlp (0 bytes), ffmpeg and deno (invalid bytes)
         await File.WriteAllBytesAsync(first.YtDlpPath, []);
         await File.WriteAllBytesAsync(first.FfmpegPath, [0x00, 0x01]);
+        await File.WriteAllBytesAsync(first.DenoPath, [0xFF]);
 
         var second = await extractor.EnsureExtractedAsync();
 
         Assert.True(second.AnyExtracted);
         Assert.Equal(bundle.YtBytes, await File.ReadAllBytesAsync(second.YtDlpPath));
         Assert.Equal(bundle.FfBytes, await File.ReadAllBytesAsync(second.FfmpegPath));
+        Assert.Equal(bundle.DenoBytes, await File.ReadAllBytesAsync(second.DenoPath));
     }
 
     [Fact]
@@ -144,6 +147,7 @@ public sealed class SettingsAndExtractorTests : IDisposable
         var ytBytes = CreateFakePePayload($"yt-dlp-{tag}-{ytVersion}");
         var ffBytes = CreateFakePePayload($"ffmpeg-{tag}");
         var fpBytes = CreateFakePePayload($"ffprobe-{tag}");
+        var denoBytes = CreateFakePePayload($"deno-{tag}");
 
         var manifest = new BinariesManifest
         {
@@ -176,6 +180,15 @@ public sealed class SettingsAndExtractorTests : IDisposable
                     Version = "ffprobe-test",
                     Sha256 = Sha256Hex(fpBytes),
                     UncompressedBytes = fpBytes.Length
+                },
+                new EmbeddedBinaryEntry
+                {
+                    FileName = "deno.exe",
+                    ResourceName = "res.deno.exe.gz",
+                    Compression = "gzip",
+                    Version = "deno 2.9.10",
+                    Sha256 = Sha256Hex(denoBytes),
+                    UncompressedBytes = denoBytes.Length
                 }
             ]
         };
@@ -185,16 +198,18 @@ public sealed class SettingsAndExtractorTests : IDisposable
             [BinaryExtractor.DefaultManifestResourceName] = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(manifest)),
             ["res.yt-dlp.exe.gz"] = GZip(ytBytes),
             ["res.ffmpeg.exe.gz"] = GZip(ffBytes),
-            ["res.ffprobe.exe.gz"] = GZip(fpBytes)
+            ["res.ffprobe.exe.gz"] = GZip(fpBytes),
+            ["res.deno.exe.gz"] = GZip(denoBytes)
         };
 
-        return new TestBundle(ytBytes, ffBytes, fpBytes, resources);
+        return new TestBundle(ytBytes, ffBytes, fpBytes, denoBytes, resources);
     }
 
     private sealed record TestBundle(
         byte[] YtBytes,
         byte[] FfBytes,
         byte[] FpBytes,
+        byte[] DenoBytes,
         Dictionary<string, byte[]> Resources);
 
     private static byte[] CreateFakePePayload(string tag) =>

@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $binDir = Join-Path $env:LOCALAPPDATA 'VideoDw\bin'
-foreach ($f in @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe')) {
+foreach ($f in @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe', 'deno.exe')) {
     $p = Join-Path $binDir $f
     if (-not (Test-Path -LiteralPath $p)) {
         throw "Falta binario extraido: $p"
@@ -41,15 +41,16 @@ foreach ($f in @('yt-dlp.exe', 'ffmpeg.exe', 'ffprobe.exe')) {
 }
 Write-Host "  [OK] Binarios extraidos en $binDir (Escritorio limpio)." -ForegroundColor Green
 
-# 4. Comprobar yt-dlp -U y descarga de prueba
+# 4. Comprobar yt-dlp -U y descarga de prueba con deno embebido
 Write-Host '[3/4] Probando yt-dlp -U y descarga corta...' -ForegroundColor Cyan
 $yt = Join-Path $binDir 'yt-dlp.exe'
+$deno = Join-Path $binDir 'deno.exe'
 & $yt --version
 & $yt -U
 
 $dlDir = Join-Path $env:USERPROFILE 'Downloads\YouTube'
 New-Item -ItemType Directory -Path $dlDir -Force | Out-Null
-& $yt --no-playlist --encoding utf-8 --ffmpeg-location $binDir `
+& $yt --no-playlist --encoding utf-8 --ffmpeg-location $binDir --no-js-runtimes --js-runtimes "deno:$deno" `
     -f 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b' --merge-output-format mp4 `
     -o (Join-Path $dlDir '%(title)s.%(ext)s') `
     'https://www.youtube.com/watch?v=jNQXAC9IVRw'

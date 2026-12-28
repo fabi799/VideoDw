@@ -23,7 +23,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $slnPath = Join-Path $repoRoot 'VideoDw.sln'
 $exePath = Join-Path $repoRoot 'dist\VideoDw.exe'
 
-Write-Host '=== VideoDw: QA Automatizado v1.0.1 ===' -ForegroundColor Cyan
+Write-Host '=== VideoDw: QA Automatizado v1.1.0 ===' -ForegroundColor Cyan
 
 # 1. Pruebas unitarias xUnit
 Write-Host "`n[1/8] Ejecutando pruebas unitarias xUnit..." -ForegroundColor Cyan
@@ -76,16 +76,18 @@ try {
     }
 
     $binDir = Join-Path $isolatedLocalAppData 'VideoDw\bin'
+    $denoCacheDir = Join-Path $isolatedLocalAppData 'VideoDw\deno-cache'
     $ytDlp = Join-Path $binDir 'yt-dlp.exe'
     $ffmpeg = Join-Path $binDir 'ffmpeg.exe'
     $ffprobe = Join-Path $binDir 'ffprobe.exe'
+    $deno = Join-Path $binDir 'deno.exe'
 
-    foreach ($bin in @($ytDlp, $ffmpeg, $ffprobe)) {
+    foreach ($bin in @($ytDlp, $ffmpeg, $ffprobe, $deno)) {
         if (-not (Test-Path -LiteralPath $bin) -or (Get-Item -LiteralPath $bin).Length -le 0) {
             throw "Falta binario extraido: $bin"
         }
     }
-    Write-Host ("  [OK] Binarios extraidos en {0:N2} s en entorno limpio: {1}" -f $swExtract.Elapsed.TotalSeconds, $binDir) -ForegroundColor Green
+    Write-Host ("  [OK] 4 binarios extraidos (yt-dlp, ffmpeg, ffprobe, deno) en {0:N2} s: {1}" -f $swExtract.Elapsed.TotalSeconds, $binDir) -ForegroundColor Green
 
     # 4. Smoke test real de la GUI WPF compilada (arranque normal sin --extract-only)
     Write-Host "`n[4/8] Ejecutando smoke test real de la GUI compilada (dist/VideoDw.exe)..." -ForegroundColor Cyan
@@ -147,10 +149,11 @@ try {
         $p.CreateNoWindow = $true
         $p.EnvironmentVariables['PYTHONIOENCODING'] = 'utf-8'
         $p.EnvironmentVariables['PYTHONUTF8'] = '1'
+        $p.EnvironmentVariables['DENO_DIR'] = $denoCacheDir
         $p.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
 
         $escaped = $YtArgs | ForEach-Object {
-            if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+            if ($_ -match '[\s"&]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
         }
         $p.Arguments = $escaped -join ' '
 
@@ -164,7 +167,7 @@ try {
         if ($child.ExitCode -ne 0) {
             throw "Fallo '$Label' (codigo $($child.ExitCode)):`n$out`n$err"
         }
-        return $out
+        return [PSCustomObject]@{ StdOut = $out; StdErr = $err }
     }
 
     function Get-MediaDurationSeconds([string]$FilePath) {
@@ -174,18 +177,22 @@ try {
 
     $url1 = 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
     $url2 = 'https://www.youtube.com/watch?v=C0DPdy98e4c'
+    $urlProtectedMusic = 'https://www.youtube.com/watch?v=rc-PocF6-9o&list=RDrc-PocF6-9o&start_radio=1'
+    $denoArg = "deno:$deno"
 
-    # 5. Pruebas funcionales reales: MP3, MP4 y los 3 modos de recorte en carpeta Unicode
-    Write-Host "`n[5/8] Descargas reales: MP3, MP4 y 3 modos de recorte (carpeta Unicode)..." -ForegroundColor Cyan
+    # 5. Pruebas funcionales reales: MP3, MP4, video musical protegido (Deno) y los 3 modos de recorte
+    Write-Host "`n[5/8] Descargas reales: MP3, MP4, video musical protegido (Deno) y 3 modos de recorte..." -ForegroundColor Cyan
 
     $mp3Dir = Join-Path $outputDir 'MP3_Español'
     $mp4Dir = Join-Path $outputDir 'MP4_Español'
+    $musicDir = Join-Path $outputDir 'Musica_Deno_403Fix'
     $clipDir = Join-Path $outputDir 'Recortes_ç_ñ'
-    New-Item -ItemType Directory -Path $mp3Dir, $mp4Dir, $clipDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $mp3Dir, $mp4Dir, $musicDir, $clipDir -Force | Out-Null
 
     # 5a. MP3
     Invoke-YtDlpTest -Label 'Descarga MP3' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
         '--newline', '--progress', '--no-simulate',
         '-x', '--audio-format', 'mp3', '--audio-quality', '0', '--embed-thumbnail', '--add-metadata',
         '-o', (Join-Path $mp3Dir '%(title)s.%(ext)s'),
@@ -199,6 +206,7 @@ try {
     # 5b. MP4
     Invoke-YtDlpTest -Label 'Descarga MP4' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
         '-o', (Join-Path $mp4Dir '%(title)s.%(ext)s'),
@@ -209,9 +217,27 @@ try {
     $mp4Dur = Get-MediaDurationSeconds $mp4File.FullName
     Write-Host ("  [OK] MP4: {0} ({1:N1} KB, {2:N2} s)" -f $mp4File.Name, ($mp4File.Length / 1KB), $mp4Dur) -ForegroundColor Green
 
+    # 5b-bis. Video musical protegido (rc-PocF6-9o) con Deno embebido (sin 403 ni warning JS runtime)
+    $musicRes = Invoke-YtDlpTest -Label 'Video musical protegido (Deno)' -YtArgs @(
+        '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
+        '--newline', '--progress', '--no-simulate',
+        '-x', '--audio-format', 'mp3', '--audio-quality', '0', '--embed-thumbnail', '--add-metadata',
+        '-o', (Join-Path $musicDir '%(title)s.%(ext)s'),
+        $urlProtectedMusic
+    )
+    if ($musicRes.StdErr -match 'No supported JavaScript runtime') {
+        throw "yt-dlp reporto falta de runtime JS pese a pasar deno:`n$($musicRes.StdErr)"
+    }
+    $musicFile = Get-ChildItem -LiteralPath $musicDir -Filter '*.mp3' | Select-Object -First 1
+    if (-not $musicFile -or $musicFile.Length -le 0) { throw 'No se genero el MP3 del video musical protegido rc-PocF6-9o.' }
+    $musicDur = Get-MediaDurationSeconds $musicFile.FullName
+    Write-Host ("  [OK] Video musical protegido (Deno, sin 403): {0} ({1:N1} KB, {2:N2} s)" -f $musicFile.Name, ($musicFile.Length / 1KB), $musicDur) -ForegroundColor Green
+
     # 5c. Recorte modo 1: inicio + fin (00:02 - 00:07 -> ~5s)
     Invoke-YtDlpTest -Label 'Recorte inicio+fin' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
         '--download-sections', '*00:02-00:07', '--force-keyframes-at-cuts',
@@ -227,6 +253,7 @@ try {
     # 5d. Recorte modo 2: solo inicio (00:13 - inf -> ~6s)
     Invoke-YtDlpTest -Label 'Recorte solo inicio' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
         '--download-sections', '*00:13-inf', '--force-keyframes-at-cuts',
@@ -242,6 +269,7 @@ try {
     # 5e. Recorte modo 3: solo fin (00:00 - 00:05 -> ~5s)
     Invoke-YtDlpTest -Label 'Recorte solo fin' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
         '--download-sections', '*00:00-00:05', '--force-keyframes-at-cuts',
@@ -280,15 +308,15 @@ try {
     $cancelProc.Dispose()
     Start-Sleep -Milliseconds 500
 
-    # Comprobar 0 procesos yt-dlp/ffmpeg ejecutandose desde $binDir
-    $lingering = @(Get-CimInstance Win32_Process -Filter "Name = 'yt-dlp.exe' OR Name = 'ffmpeg.exe'" |
+    # Comprobar 0 procesos yt-dlp/ffmpeg/deno ejecutandose desde $binDir
+    $lingering = @(Get-CimInstance Win32_Process -Filter "Name = 'yt-dlp.exe' OR Name = 'ffmpeg.exe' OR Name = 'deno.exe'" |
         Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($binDir, [System.StringComparison]::OrdinalIgnoreCase) })
     if ($lingering.Count -gt 0) {
         throw "Se detectaron procesos huerfanos tras cancelar recorte: $($lingering.Name -join ', ')"
     }
     # Comprobar que la carpeta temporal de cancelacion puede eliminarse inmediatamente (sin bloqueos)
     Remove-Item -LiteralPath $cancelDir -Recurse -Force
-    Write-Host '  [OK] Cancelacion limpia: 0 procesos huerfanos (yt-dlp/ffmpeg) y 0 archivos bloqueados.' -ForegroundColor Green
+    Write-Host '  [OK] Cancelacion limpia: 0 procesos huerfanos (yt-dlp/ffmpeg/deno) y 0 archivos bloqueados.' -ForegroundColor Green
 
     # 7. Descarga simultanea de 2 enlaces
     Write-Host "`n[7/8] Probando descarga simultanea de 2 enlaces en paralelo..." -ForegroundColor Cyan
@@ -355,7 +383,7 @@ try {
     }
     Write-Host '  [OK] sandbox/run_sandbox.ps1 genero y valido .wsb dinamico con rutas absolutas.' -ForegroundColor Green
 
-    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.0.1 PASARON CORRECTAMENTE ===" -ForegroundColor Green
+    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.1.0 PASARON CORRECTAMENTE ===" -ForegroundColor Green
 }
 finally {
     if (-not $KeepTempFiles -and (Test-Path -LiteralPath $qaRoot)) {

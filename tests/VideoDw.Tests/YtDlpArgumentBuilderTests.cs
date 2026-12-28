@@ -27,6 +27,8 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Contains("--add-metadata", args);
         Assert.Equal("utf-8", args[IndexOf(args, "--encoding") + 1]);
         Assert.Equal(binDir, args[IndexOf(args, "--ffmpeg-location") + 1]);
+        Assert.Contains("--no-js-runtimes", args);
+        Assert.Equal($"deno:{Path.Combine(binDir, "deno.exe")}", args[IndexOf(args, "--js-runtimes") + 1]);
         Assert.Contains("--newline", args);
         Assert.Contains("--progress", args);
         Assert.Contains("--no-simulate", args);
