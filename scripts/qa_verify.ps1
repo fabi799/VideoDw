@@ -23,7 +23,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $slnPath = Join-Path $repoRoot 'VideoDw.sln'
 $exePath = Join-Path $repoRoot 'dist\VideoDw.exe'
 
-Write-Host '=== VideoDw: QA Automatizado v1.1.0 ===' -ForegroundColor Cyan
+Write-Host '=== VideoDw: QA Automatizado v1.2.0 ===' -ForegroundColor Cyan
 
 # 1. Pruebas unitarias xUnit
 Write-Host "`n[1/8] Ejecutando pruebas unitarias xUnit..." -ForegroundColor Cyan
@@ -203,19 +203,59 @@ try {
     $mp3Dur = Get-MediaDurationSeconds $mp3File.FullName
     Write-Host ("  [OK] MP3: {0} ({1:N1} KB, {2:N2} s)" -f $mp3File.Name, ($mp3File.Length / 1KB), $mp3Dur) -ForegroundColor Green
 
-    # 5b. MP4
-    Invoke-YtDlpTest -Label 'Descarga MP4' -YtArgs @(
+    # 5b. MP4 (calidad Maxima con regla v1.2.0)
+    Invoke-YtDlpTest -Label 'Descarga MP4 (Maxima)' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
         '--no-js-runtimes', '--js-runtimes', $denoArg,
         '--newline', '--progress', '--no-simulate',
-        '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
+        '-f', 'bv*+ba/b', '-S', 'res,ext:mp4:m4a', '--merge-output-format', 'mp4',
         '-o', (Join-Path $mp4Dir '%(title)s.%(ext)s'),
         $url1
     ) | Out-Null
     $mp4File = Get-ChildItem -LiteralPath $mp4Dir -Filter '*.mp4' | Select-Object -First 1
     if (-not $mp4File -or $mp4File.Length -le 0) { throw 'No se genero el archivo MP4.' }
     $mp4Dur = Get-MediaDurationSeconds $mp4File.FullName
-    Write-Host ("  [OK] MP4: {0} ({1:N1} KB, {2:N2} s)" -f $mp4File.Name, ($mp4File.Length / 1KB), $mp4Dur) -ForegroundColor Green
+    Write-Host ("  [OK] MP4 (Maxima): {0} ({1:N1} KB, {2:N2} s)" -f $mp4File.Name, ($mp4File.Length / 1KB), $mp4Dur) -ForegroundColor Green
+
+    # 5b-quality-mp4. MP4 limitado a 480p con verificacion de altura real mediante ffprobe
+    $mp4CapDir = Join-Path $outputDir 'MP4_480p'
+    $mp3BitrateDir = Join-Path $outputDir 'MP3_128kbps'
+    New-Item -ItemType Directory -Path $mp4CapDir, $mp3BitrateDir -Force | Out-Null
+
+    Invoke-YtDlpTest -Label 'Descarga MP4 tope 480p' -YtArgs @(
+        '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
+        '--newline', '--progress', '--no-simulate',
+        '-f', 'bv*[height<=480]+ba/b[height<=480]/b', '-S', 'res:480,ext:mp4:m4a', '--merge-output-format', 'mp4',
+        '-o', (Join-Path $mp4CapDir '%(title)s.%(ext)s'),
+        $url2
+    ) | Out-Null
+    $mp4CapFile = Get-ChildItem -LiteralPath $mp4CapDir -Filter '*.mp4' | Select-Object -First 1
+    if (-not $mp4CapFile -or $mp4CapFile.Length -le 0) { throw 'No se genero el archivo MP4 limitado a 480p.' }
+    $heightStr = (& $ffprobe -v error -select_streams v:0 -show_entries stream=height -of default=nw=1:nk=1 $mp4CapFile.FullName | Select-Object -First 1).Trim()
+    $videoHeight = [int]$heightStr
+    if ($videoHeight -le 0 -or $videoHeight -gt 480) {
+        throw "Altura de video fuera del tope 480p: $videoHeight px."
+    }
+    Write-Host ("  [OK] MP4 tope 480p verificado por ffprobe: {0} (height={1}p <= 480p)" -f $mp4CapFile.Name, $videoHeight) -ForegroundColor Green
+
+    # 5b-quality-mp3. MP3 con bitrate especifico (128 kbps) verificado por ffprobe
+    Invoke-YtDlpTest -Label 'Descarga MP3 128 kbps' -YtArgs @(
+        '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--no-js-runtimes', '--js-runtimes', $denoArg,
+        '--newline', '--progress', '--no-simulate',
+        '-x', '--audio-format', 'mp3', '--audio-quality', '128K', '--embed-thumbnail', '--add-metadata',
+        '-o', (Join-Path $mp3BitrateDir '%(title)s.%(ext)s'),
+        $url1
+    ) | Out-Null
+    $mp3LowFile = Get-ChildItem -LiteralPath $mp3BitrateDir -Filter '*.mp3' | Select-Object -First 1
+    if (-not $mp3LowFile -or $mp3LowFile.Length -le 0) { throw 'No se genero el archivo MP3 a 128 kbps.' }
+    $audioBitrateStr = (& $ffprobe -v error -select_streams a:0 -show_entries stream=bit_rate -of default=nw=1:nk=1 $mp3LowFile.FullName | Select-Object -First 1).Trim()
+    $audioBitrateKbps = [math]::Round(([double]$audioBitrateStr) / 1000.0, 1)
+    if ($audioBitrateKbps -lt 96 -or $audioBitrateKbps -gt 160) {
+        throw "Bitrate MP3 inesperado para 128K: $audioBitrateKbps kbps."
+    }
+    Write-Host ("  [OK] MP3 128 kbps verificado por ffprobe: {0} ({1} kbps)" -f $mp3LowFile.Name, $audioBitrateKbps) -ForegroundColor Green
 
     # 5b-bis. Video musical protegido (rc-PocF6-9o) con Deno embebido (sin 403 ni warning JS runtime)
     $musicRes = Invoke-YtDlpTest -Label 'Video musical protegido (Deno)' -YtArgs @(
@@ -383,7 +423,7 @@ try {
     }
     Write-Host '  [OK] sandbox/run_sandbox.ps1 genero y valido .wsb dinamico con rutas absolutas.' -ForegroundColor Green
 
-    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.1.0 PASARON CORRECTAMENTE ===" -ForegroundColor Green
+    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.2.0 PASARON CORRECTAMENTE ===" -ForegroundColor Green
 }
 finally {
     if (-not $KeepTempFiles -and (Test-Path -LiteralPath $qaRoot)) {

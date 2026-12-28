@@ -19,17 +19,46 @@ public sealed class SettingsAndExtractorTests : IDisposable
     }
 
     [Fact]
-    public void SettingsService_SavesLoadsAndClampsConcurrency()
+    public void SettingsService_SavesLoadsAndClampsConcurrencyAndQualities()
     {
         var path = Path.Combine(_tempRoot, "settings.json");
         var svc = new SettingsService(path);
         var unicodeDir = Path.Combine(_tempRoot, "Descargas_Español_ç_ñ");
 
-        svc.Save(new AppSettings { OutputDirectory = unicodeDir, MaxConcurrency = 99 });
+        svc.Save(new AppSettings
+        {
+            OutputDirectory = unicodeDir,
+            MaxConcurrency = 99,
+            VideoQuality = VideoQuality.P1080,
+            AudioQuality = AudioQuality.Kbps320
+        });
         var loaded = svc.Load();
 
         Assert.Equal(unicodeDir, loaded.OutputDirectory);
         Assert.Equal(AppSettings.MaxConcurrencyLimit, loaded.MaxConcurrency);
+        Assert.Equal(VideoQuality.P1080, loaded.VideoQuality);
+        Assert.Equal(AudioQuality.Kbps320, loaded.AudioQuality);
+    }
+
+    [Fact]
+    public void SettingsService_LegacyV110SettingsWithoutQualityFields_DefaultsToBest()
+    {
+        var path = Path.Combine(_tempRoot, "legacy_v110.json");
+        var unicodeDir = Path.Combine(_tempRoot, "YouTube_Legacy_ñ");
+        var legacyJson = JsonSerializer.Serialize(new
+        {
+            OutputDirectory = unicodeDir,
+            MaxConcurrency = 3
+        });
+        File.WriteAllText(path, legacyJson, Encoding.UTF8);
+
+        var svc = new SettingsService(path);
+        var loaded = svc.Load();
+
+        Assert.Equal(unicodeDir, loaded.OutputDirectory);
+        Assert.Equal(3, loaded.MaxConcurrency);
+        Assert.Equal(VideoQuality.Best, loaded.VideoQuality);
+        Assert.Equal(AudioQuality.BestVbr, loaded.AudioQuality);
     }
 
     [Fact]
@@ -42,6 +71,8 @@ public sealed class SettingsAndExtractorTests : IDisposable
         var loaded = svc.Load();
 
         Assert.Equal(AppSettings.DefaultConcurrency, loaded.MaxConcurrency);
+        Assert.Equal(VideoQuality.Best, loaded.VideoQuality);
+        Assert.Equal(AudioQuality.BestVbr, loaded.AudioQuality);
         Assert.False(string.IsNullOrWhiteSpace(loaded.OutputDirectory));
     }
 
