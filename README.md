@@ -1,0 +1,90 @@
+# VideoDw
+
+Aplicación de escritorio para Windows (C# / WPF sobre .NET 10) diseñada para descargar vídeos (**MP4**) y audio (**MP3**) de YouTube de forma rápida, limpia y **100 % portable en un único archivo `VideoDw.exe`**, sin instalador ni dependencias previas en el sistema.
+
+## Funcionalidades
+
+- **Descarga MP3 (solo audio):** extrae audio en máxima calidad (`--audio-quality 0`) con carátula incrustada (`--embed-thumbnail`) y metadatos (`--add-metadata`).
+- **Descarga MP4 (vídeo):** selecciona la mejor pista de vídeo MP4 y audio M4A disponible y fusiona en contenedor MP4.
+- **Recorte opcional de fragmentos:** casilla «Descargar solo un fragmento» con tiempos `Inicio` y `Fin` en formato `MM:SS` o `HH:MM:SS` (admite rangos parciales), usando `--download-sections` y `--force-keyframes-at-cuts`, con sufijo limpio en el nombre de salida (`%(title)s [01-20_02-45].%(ext)s`).
+- **Cola de descargas simultáneas:** caja multilínea (limpia comillas, espacios, líneas vacías y duplicados), control de 1 a 4 descargas en paralelo (por defecto 2), progreso en tiempo real, velocidad/ETA, cancelación limpia del árbol de procesos, reintento y apertura directa de archivo/carpeta.
+- **Cero dependencias:** `yt-dlp.exe`, `ffmpeg.exe` y `ffprobe.exe` viajan incrustados dentro de `VideoDw.exe` y se extraen silenciosamente en `%LOCALAPPDATA%\VideoDw\bin` sin ensuciar la carpeta del ejecutable.
+- **Actualización interna de `yt-dlp`:** botón discreto en la barra superior que ejecuta `yt-dlp.exe -U` sin `winget` ni permisos de administrador, preservando la actualización entre reinicios.
+- **Soporte completo de Unicode:** rutas y títulos con tildes, `ñ`, `ç`, espacios y símbolos usando UTF-8 en todo el flujo.
+
+## Estructura del proyecto
+
+```text
+VideoDw/
+├── AGENTS.md                 # Punto de entrada para agentes de código
+├── HANDOFF.md                # Estado actual, métricas verificadas y notas de traspaso
+├── README.md                 # Esta guía
+├── VideoDw.sln               # Solución .NET 10
+├── assets/
+│   ├── icon_source.png       # Imagen original del icono oficial
+│   └── app.ico               # Icono multi-resolución (16..256 px)
+├── src/
+│   ├── VideoDw.Core/         # Lógica de negocio pura (testeable con xUnit)
+│   └── VideoDw/              # Interfaz WPF win-x64 single-file
+├── tests/VideoDw.Tests/      # Pruebas unitarias xUnit
+├── scripts/
+│   ├── generate_icon.ps1     # Regenera assets/app.ico desde assets/icon_source.png
+│   ├── bootstrap_dev.ps1     # Descarga verificada SHA-256 de yt-dlp + ffmpeg/ffprobe
+│   ├── build_release.ps1     # Compila dist/VideoDw.exe único y dist/SHA256SUMS.txt
+│   └── qa_verify.ps1         # Ejecuta xUnit + pruebas reales de descarga y recorte
+├── sandbox/
+│   ├── verify_videodw.wsb    # Verificación en Windows Sandbox (rutas relativas)
+│   └── sandbox_check.ps1     # Script de comprobación dentro del Sandbox
+└── .agents/                  # Reglas, workflows, ADRs y mapa del proyecto
+```
+
+## Requisitos para compilar desde el código fuente
+
+> Para **usar** `VideoDw.exe` descargado desde Releases no hace falta instalar nada.
+
+Para **compilar** el proyecto en Windows 10/11 (x64):
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- PowerShell 5.1 o superior
+- Git
+
+## Cómo generar `VideoDw.exe` portable
+
+```powershell
+# 1. Descargar y verificar (SHA-256) los binarios oficiales de yt-dlp, ffmpeg y ffprobe
+powershell -ExecutionPolicy Bypass -File scripts\bootstrap_dev.ps1
+
+# 2. Ejecutar pruebas unitarias
+dotnet test VideoDw.sln -c Release
+
+# 3. Compilar el único ejecutable portable y su SHA-256
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1
+```
+
+El resultado se genera en `dist\VideoDw.exe` junto a `dist\SHA256SUMS.txt`.
+
+## Verificación de calidad (QA y Windows Sandbox)
+
+```powershell
+# Pruebas unitarias + extracción en entorno limpio + descargas reales (MP3, MP4, recorte y paralelo)
+powershell -ExecutionPolicy Bypass -File scripts\qa_verify.ps1
+```
+
+Para comprobar en un Windows completamente limpio (requiere la característica opcional **Windows Sandbox** habilitada), abre `sandbox\verify_videodw.wsb` después de generar `dist\VideoDw.exe`.
+
+## Cómo continuar el proyecto en otro PC
+
+1. Clona el repositorio:
+   ```powershell
+   git clone https://github.com/fabi799/VideoDw.git
+   cd VideoDw
+   ```
+2. Lee [`HANDOFF.md`](HANDOFF.md) (y [`AGENTS.md`](AGENTS.md) si trabajas con un agente de código).
+3. Ejecuta el bootstrap para descargar los binarios embebidos (excluidos de Git):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\bootstrap_dev.ps1
+   ```
+4. Verifica que todo compila y pasa los tests:
+   ```powershell
+   dotnet test VideoDw.sln -c Release
+   ```
+5. Sigue el checklist detallado en [`.agents/workflows/resume_on_new_pc.md`](.agents/workflows/resume_on_new_pc.md).
