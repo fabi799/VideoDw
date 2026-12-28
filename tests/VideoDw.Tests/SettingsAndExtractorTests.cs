@@ -45,13 +45,105 @@ public sealed class SettingsAndExtractorTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(loaded.OutputDirectory));
     }
 
-    [Fact]
-    public async Task BinaryExtractor_ExtractsVerifiesAndPreservesUserUpdatedYtDlp()
+    [Theory]
+    [InlineData("2026.12.28", "2026.12.12", 1)]
+    [InlineData("2026.12.12", "2026.12.28", -1)]
+    [InlineData("2026.12.12", "2026.12.12", 0)]
+    [InlineData("2026.12.12.1", "2026.12.12", 1)]
+    [InlineData("2026.9.1", "2026.12.1", -1)]
+    public void BinaryExtractor_CompareYtDlpVersions_OrdersNumerically(string left, string right, int expectedSign)
     {
-        var binDir = Path.Combine(_tempRoot, "bin");
-        var ytBytes = CreateFakePePayload("yt-dlp-embedded-v1");
-        var ffBytes = CreateFakePePayload("ffmpeg-embedded-v1");
-        var fpBytes = CreateFakePePayload("ffprobe-embedded-v1");
+        var cmp = BinaryExtractor.CompareYtDlpVersions(left, right);
+        Assert.Equal(expectedSign, Math.Sign(cmp));
+    }
+
+    [Fact]
+    public async Task BinaryExtractor_Case1_MissingBinaries_ExtractsAll()
+    {
+        var binDir = Path.Combine(_tempRoot, "case1_missing");
+        var bundle = CreateTestBundle("2026.12.12", "v1");
+        var extractor = CreateExtractor(binDir, bundle, localVersion: "2026.12.12");
+
+        var info = await extractor.EnsureExtractedAsync();
+
+        Assert.True(info.AnyExtracted);
+        Assert.Equal(bundle.YtBytes, await File.ReadAllBytesAsync(info.YtDlpPath));
+        Assert.Equal(bundle.FfBytes, await File.ReadAllBytesAsync(info.FfmpegPath));
+        Assert.Equal(bundle.FpBytes, await File.ReadAllBytesAsync(info.FfprobePath));
+    }
+
+    [Fact]
+    public async Task BinaryExtractor_Case2_CorruptOrZeroByteBinaries_ReExtracts()
+    {
+        var binDir = Path.Combine(_tempRoot, "case2_corrupt");
+        var bundle = CreateTestBundle("2026.12.12", "v1");
+        var extractor = CreateExtractor(binDir, bundle, localVersion: "2026.12.12");
+
+        var first = await extractor.EnsureExtractedAsync();
+        // Corrupt yt-dlp (0 bytes) and ffmpeg (invalid bytes)
+        await File.WriteAllBytesAsync(first.YtDlpPath, []);
+        await File.WriteAllBytesAsync(first.FfmpegPath, [0x00, 0x01]);
+
+        var second = await extractor.EnsureExtractedAsync();
+
+        Assert.True(second.AnyExtracted);
+        Assert.Equal(bundle.YtBytes, await File.ReadAllBytesAsync(second.YtDlpPath));
+        Assert.Equal(bundle.FfBytes, await File.ReadAllBytesAsync(second.FfmpegPath));
+    }
+
+    [Fact]
+    public async Task BinaryExtractor_Case3_LocalNewerThanEmbedded_PreservesLocalYtDlp()
+    {
+        var binDir = Path.Combine(_tempRoot, "case3_local_newer");
+        var v1Bundle = CreateTestBundle("2026.12.12", "v1");
+        var extractorV1 = CreateExtractor(binDir, v1Bundle, localVersion: "2026.12.12");
+        var first = await extractorV1.EnsureExtractedAsync();
+
+        // Simulate user updating local yt-dlp via `yt-dlp -U` to 2026.12.25
+        var userUpdatedYt = CreateFakePePayload("yt-dlp-user-2026.12.25");
+        await File.WriteAllBytesAsync(first.YtDlpPath, userUpdatedYt);
+
+        // Even when a new VideoDw build ships with embedded 2026.12.20 (older than local 2026.12.25), preserve local!
+        var v2Bundle = CreateTestBundle("2026.12.20", "v2");
+        var extractorV2 = CreateExtractor(binDir, v2Bundle, localVersion: "2026.12.25");
+        var second = await extractorV2.EnsureExtractedAsync();
+
+        Assert.Equal(userUpdatedYt, await File.ReadAllBytesAsync(second.YtDlpPath));
+    }
+
+    [Fact]
+    public async Task BinaryExtractor_Case4_EmbeddedNewerThanLocal_UpgradesLocalYtDlp()
+    {
+        var binDir = Path.Combine(_tempRoot, "case4_embedded_newer");
+        var v1Bundle = CreateTestBundle("2026.10.01", "v1");
+        var extractorV1 = CreateExtractor(binDir, v1Bundle, localVersion: "2026.10.01");
+        var first = await extractorV1.EnsureExtractedAsync();
+
+        // Simulate user previously updated to 2026.11.01
+        var oldUserUpdatedYt = CreateFakePePayload("yt-dlp-user-2026.11.01");
+        await File.WriteAllBytesAsync(first.YtDlpPath, oldUserUpdatedYt);
+
+        // Now user installs a newer VideoDw shipping embedded 2026.12.28 -> MUST upgrade!
+        var v2Bundle = CreateTestBundle("2026.12.28", "v2");
+        var extractorV2 = CreateExtractor(binDir, v2Bundle, localVersion: "2026.11.01");
+        var second = await extractorV2.EnsureExtractedAsync();
+
+        Assert.True(second.AnyExtracted);
+        Assert.Equal(v2Bundle.YtBytes, await File.ReadAllBytesAsync(second.YtDlpPath));
+    }
+
+    private static BinaryExtractor CreateExtractor(string binDir, TestBundle bundle, string localVersion) =>
+        new(
+            name => bundle.Resources.TryGetValue(name, out var data) ? new MemoryStream(data) : null,
+            binDir,
+            minYtDlpValidBytes: 16,
+            localVersionProvider: (_, _) => Task.FromResult<string?>(localVersion));
+
+    private static TestBundle CreateTestBundle(string ytVersion, string tag)
+    {
+        var ytBytes = CreateFakePePayload($"yt-dlp-{tag}-{ytVersion}");
+        var ffBytes = CreateFakePePayload($"ffmpeg-{tag}");
+        var fpBytes = CreateFakePePayload($"ffprobe-{tag}");
 
         var manifest = new BinariesManifest
         {
@@ -62,7 +154,8 @@ public sealed class SettingsAndExtractorTests : IDisposable
                 {
                     FileName = "yt-dlp.exe",
                     ResourceName = "res.yt-dlp.exe.gz",
-                    Version = "2026.12.12",
+                    Compression = "gzip",
+                    Version = ytVersion,
                     Sha256 = Sha256Hex(ytBytes),
                     UncompressedBytes = ytBytes.Length
                 },
@@ -70,6 +163,7 @@ public sealed class SettingsAndExtractorTests : IDisposable
                 {
                     FileName = "ffmpeg.exe",
                     ResourceName = "res.ffmpeg.exe.gz",
+                    Compression = "gzip",
                     Version = "ffmpeg-test",
                     Sha256 = Sha256Hex(ffBytes),
                     UncompressedBytes = ffBytes.Length
@@ -78,6 +172,7 @@ public sealed class SettingsAndExtractorTests : IDisposable
                 {
                     FileName = "ffprobe.exe",
                     ResourceName = "res.ffprobe.exe.gz",
+                    Compression = "gzip",
                     Version = "ffprobe-test",
                     Sha256 = Sha256Hex(fpBytes),
                     UncompressedBytes = fpBytes.Length
@@ -93,38 +188,17 @@ public sealed class SettingsAndExtractorTests : IDisposable
             ["res.ffprobe.exe.gz"] = GZip(fpBytes)
         };
 
-        var extractor = new BinaryExtractor(
-            name => resources.TryGetValue(name, out var data) ? new MemoryStream(data) : null,
-            binDir,
-            minYtDlpValidBytes: 16);
-
-        // First extraction
-        var first = await extractor.EnsureExtractedAsync();
-        Assert.True(first.AnyExtracted);
-        Assert.Equal(ytBytes, await File.ReadAllBytesAsync(first.YtDlpPath));
-        Assert.Equal(ffBytes, await File.ReadAllBytesAsync(first.FfmpegPath));
-        Assert.Equal(fpBytes, await File.ReadAllBytesAsync(first.FfprobePath));
-
-        // Simulate user updating yt-dlp via `yt-dlp -U`
-        var updatedYtBytes = CreateFakePePayload("yt-dlp-user-updated-v2");
-        await File.WriteAllBytesAsync(first.YtDlpPath, updatedYtBytes);
-
-        // Simulate ffmpeg corruption
-        await File.WriteAllBytesAsync(first.FfmpegPath, [0x00, 0x01]);
-
-        var second = await extractor.EnsureExtractedAsync();
-        Assert.True(second.AnyExtracted);
-        // User-updated yt-dlp MUST be preserved
-        Assert.Equal(updatedYtBytes, await File.ReadAllBytesAsync(second.YtDlpPath));
-        // Corrupted ffmpeg MUST be restored
-        Assert.Equal(ffBytes, await File.ReadAllBytesAsync(second.FfmpegPath));
+        return new TestBundle(ytBytes, ffBytes, fpBytes, resources);
     }
 
-    private static byte[] CreateFakePePayload(string tag)
-    {
-        var payload = Encoding.UTF8.GetBytes("MZ" + tag + new string('X', 32));
-        return payload;
-    }
+    private sealed record TestBundle(
+        byte[] YtBytes,
+        byte[] FfBytes,
+        byte[] FpBytes,
+        Dictionary<string, byte[]> Resources);
+
+    private static byte[] CreateFakePePayload(string tag) =>
+        Encoding.UTF8.GetBytes("MZ" + tag + new string('X', 32));
 
     private static string Sha256Hex(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 

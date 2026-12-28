@@ -54,12 +54,21 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.DoesNotContain("--download-sections", args);
     }
 
-    [Fact]
-    public void BuildArguments_WithClipRange_AddsSectionKeyframesAndSuffix()
+    [Theory]
+    [InlineData(80, 165, "*01:20-02:45", "01-20_02-45")]
+    [InlineData(75, null, "*01:15-inf", "01-15_fin")]
+    [InlineData(null, 45, "*00:00-00:45", "00-00_00-45")]
+    public void BuildArguments_WithClipRanges_AddsSectionKeyframesAndValidWindowsSuffix(
+        int? startSec,
+        int? endSec,
+        string expectedSection,
+        string expectedSuffix)
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Recortes_ñ_ç");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin");
-        var range = new TimeRange(TimeSpan.FromSeconds(80), TimeSpan.FromSeconds(165));
+        var range = new TimeRange(
+            startSec.HasValue ? TimeSpan.FromSeconds(startSec.Value) : null,
+            endSec.HasValue ? TimeSpan.FromSeconds(endSec.Value) : null);
         var request = new DownloadRequest(
             "https://www.youtube.com/watch?v=jNQXAC9IVRw",
             DownloadFormat.Mp4,
@@ -68,11 +77,14 @@ public sealed class YtDlpArgumentBuilderTests
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
 
-        Assert.Equal("*01:20-02:45", args[IndexOf(args, "--download-sections") + 1]);
+        Assert.Equal(expectedSection, args[IndexOf(args, "--download-sections") + 1]);
         Assert.Contains("--force-keyframes-at-cuts", args);
         Assert.Equal(
-            Path.Combine(outDir, "%(title)s [01-20_02-45].%(ext)s"),
+            Path.Combine(outDir, $"%(title)s [{expectedSuffix}].%(ext)s"),
             args[IndexOf(args, "-o") + 1]);
+
+        var invalidFileChars = Path.GetInvalidFileNameChars();
+        Assert.DoesNotContain(expectedSuffix, c => invalidFileChars.Contains(c));
     }
 
     private static int IndexOf(IReadOnlyList<string> list, string item)

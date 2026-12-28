@@ -44,7 +44,9 @@ public sealed class YtDlpProgressParserTests
     [InlineData("[Merger] Merging formats into \"video.mp4\"")]
     [InlineData("[EmbedThumbnail] ffmpeg: Adding thumbnail to \"song.mp3\"")]
     [InlineData("[Metadata] Adding metadata to \"song.mp3\"")]
-    public void ParseLine_PostProcessingLines_ReturnProcessingStatus(string line)
+    [InlineData("frame=  120 fps= 45 q=28.0 size=     256KiB time=00:00:04.20 bitrate= 499.3kbits/s speed=1.85x")]
+    [InlineData("size=     128KiB time=00:00:05.00 bitrate= 209.7kbits/s speed=12.4x")]
+    public void ParseLine_PostProcessingAndFfmpegClipLines_ReturnProcessingStatus(string line)
     {
         var update = YtDlpProgressParser.ParseLine(line);
         Assert.Equal(DownloadStatus.Processing, update.StatusHint);

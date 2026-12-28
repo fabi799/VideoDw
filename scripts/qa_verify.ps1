@@ -1,13 +1,15 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Ejecuta pruebas unitarias xUnit y una verificacion funcional real con dist/VideoDw.exe:
-    - Extraccion aislada en entorno limpio (PATH minimo y LOCALAPPDATA temporal)
-    - Descarga corta en MP3 (con thumbnail y metadatos)
-    - Descarga corta en MP4
-    - Recorte de pocos segundos con sufijo limpio en nombre de salida
-    - Descarga simultanea de 2 enlaces en paralelo
-    - Comprobacion de actualizacion interna (yt-dlp -U)
+    Ejecuta pruebas unitarias xUnit y verificacion funcional completa de dist/VideoDw.exe:
+    1. Pruebas unitarias xUnit
+    2. Comprobacion de ejecutable unico dist/VideoDw.exe + SHA256SUMS.txt
+    3. Extraccion aislada en entorno limpio (PATH minimo y LOCALAPPDATA temporal)
+    4. Smoke test real de la GUI WPF compilada (arranque normal y cierre limpio)
+    5. Descargas reales en carpeta Unicode: MP3, MP4 y 3 modos de recorte (inicio+fin, solo inicio, solo fin)
+    6. Prueba de cancelacion en pleno recorte (0 procesos huerfanos y 0 archivos bloqueados)
+    7. Descarga simultanea de 2 enlaces en paralelo
+    8. Comprobacion de yt-dlp -U y validacion de sandbox/run_sandbox.ps1 -GenerateOnly
 #>
 [CmdletBinding()]
 param(
@@ -21,17 +23,17 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $slnPath = Join-Path $repoRoot 'VideoDw.sln'
 $exePath = Join-Path $repoRoot 'dist\VideoDw.exe'
 
-Write-Host '=== VideoDw: QA Automatizado ===' -ForegroundColor Cyan
+Write-Host '=== VideoDw: QA Automatizado v1.0.1 ===' -ForegroundColor Cyan
 
 # 1. Pruebas unitarias xUnit
-Write-Host "`n[1/6] Ejecutando pruebas unitarias xUnit..." -ForegroundColor Cyan
+Write-Host "`n[1/8] Ejecutando pruebas unitarias xUnit..." -ForegroundColor Cyan
 & dotnet test $slnPath -c Release --verbosity minimal
 if ($LASTEXITCODE -ne 0) {
     throw "Las pruebas unitarias fallaron (codigo $LASTEXITCODE)."
 }
 
 # 2. Verificar dist/VideoDw.exe unico
-Write-Host "`n[2/6] Verificando ejecutable unico dist/VideoDw.exe..." -ForegroundColor Cyan
+Write-Host "`n[2/8] Verificando ejecutable unico dist/VideoDw.exe..." -ForegroundColor Cyan
 if (-not (Test-Path -LiteralPath $exePath)) {
     throw "No existe dist/VideoDw.exe. Ejecuta primero scripts\build_release.ps1."
 }
@@ -49,7 +51,8 @@ $outputDir = Join-Path $qaRoot 'Descargas_Español_ç_ñ'
 New-Item -ItemType Directory -Path $isolatedLocalAppData, $outputDir -Force | Out-Null
 
 try {
-    Write-Host "`n[3/6] Probando extraccion autocontenida con PATH minimo y LOCALAPPDATA aislado..." -ForegroundColor Cyan
+    Write-Host "`n[3/8] Probando extraccion autocontenida con PATH minimo y LOCALAPPDATA aislado..." -ForegroundColor Cyan
+    $swExtract = [System.Diagnostics.Stopwatch]::StartNew()
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $exePath
     $psi.Arguments = '--extract-only'
@@ -61,9 +64,12 @@ try {
     $psi.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
 
     $proc = [System.Diagnostics.Process]::Start($psi)
-    $stdout = $proc.StandardOutput.ReadToEnd()
-    $stderr = $proc.StandardError.ReadToEnd()
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $errTask = $proc.StandardError.ReadToEndAsync()
     $proc.WaitForExit()
+    $swExtract.Stop()
+    $stdout = $outTask.GetAwaiter().GetResult()
+    $stderr = $errTask.GetAwaiter().GetResult()
 
     if ($proc.ExitCode -ne 0) {
         throw "VideoDw.exe --extract-only fallo (codigo $($proc.ExitCode)). StdErr: $stderr"
@@ -79,9 +85,57 @@ try {
             throw "Falta binario extraido: $bin"
         }
     }
-    Write-Host "  [OK] Binarios extraidos en entorno limpio: $binDir" -ForegroundColor Green
+    Write-Host ("  [OK] Binarios extraidos en {0:N2} s en entorno limpio: {1}" -f $swExtract.Elapsed.TotalSeconds, $binDir) -ForegroundColor Green
 
-    # Helper para ejecutar yt-dlp con UTF-8 forzado
+    # 4. Smoke test real de la GUI WPF compilada (arranque normal sin --extract-only)
+    Write-Host "`n[4/8] Ejecutando smoke test real de la GUI compilada (dist/VideoDw.exe)..." -ForegroundColor Cyan
+    $guiPsi = New-Object System.Diagnostics.ProcessStartInfo
+    $guiPsi.FileName = $exePath
+    $guiPsi.UseShellExecute = $false
+    $guiPsi.EnvironmentVariables['LOCALAPPDATA'] = $isolatedLocalAppData
+    $guiPsi.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    $guiProc = [System.Diagnostics.Process]::Start($guiPsi)
+    try {
+        $windowReady = $false
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Milliseconds 500
+            $guiProc.Refresh()
+            if ($guiProc.HasExited) {
+                throw "La GUI de VideoDw.exe cerro inesperadamente al arrancar (codigo $($guiProc.ExitCode))."
+            }
+            if ($guiProc.MainWindowHandle -ne [IntPtr]::Zero) {
+                $windowReady = $true
+                break
+            }
+        }
+        if (-not $windowReady) {
+            throw 'La ventana principal de VideoDw.exe no aparecio en 15 segundos.'
+        }
+
+        # Esperar brevemente para verificar que InitializeAsync y el binding XAML no lanzan excepciones
+        Start-Sleep -Seconds 2
+        $guiProc.Refresh()
+        if ($guiProc.HasExited) {
+            throw "La GUI de VideoDw.exe fallo tras inicializar (codigo $($guiProc.ExitCode))."
+        }
+
+        $closed = $guiProc.CloseMainWindow()
+        if (-not $closed -or -not $guiProc.WaitForExit(10000)) {
+            throw 'La ventana principal de VideoDw.exe no se cerro limpiamente al solicitar CloseMainWindow().'
+        }
+        if ($guiProc.ExitCode -ne 0) {
+            throw "VideoDw.exe salio con codigo inesperado tras cerrar ventana: $($guiProc.ExitCode)."
+        }
+        Write-Host '  [OK] GUI WPF single-file arranco sin errores XAML/recursos y cerro limpiamente (codigo 0).' -ForegroundColor Green
+    }
+    finally {
+        if (-not $guiProc.HasExited) {
+            try { $guiProc.Kill() } catch { }
+        }
+        $guiProc.Dispose()
+    }
+
+    # Helper para ejecutar yt-dlp con UTF-8 forzado y lectura asincrona (sin deadlock)
     function Invoke-YtDlpTest([string[]]$YtArgs, [string]$Label) {
         $p = New-Object System.Diagnostics.ProcessStartInfo
         $p.FileName = $ytDlp
@@ -95,7 +149,6 @@ try {
         $p.EnvironmentVariables['PYTHONUTF8'] = '1'
         $p.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
 
-        # Escape args cleanly for Windows command line
         $escaped = $YtArgs | ForEach-Object {
             if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
         }
@@ -114,18 +167,23 @@ try {
         return $out
     }
 
+    function Get-MediaDurationSeconds([string]$FilePath) {
+        $durStr = (& $ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 $FilePath | Select-Object -First 1).Trim()
+        return [double]::Parse($durStr, [System.Globalization.CultureInfo]::InvariantCulture)
+    }
+
     $url1 = 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
     $url2 = 'https://www.youtube.com/watch?v=C0DPdy98e4c'
 
-    # 4. Prueba funcional MP3, MP4 y Recorte en carpeta con caracteres Unicode
-    Write-Host "`n[4/6] Descarga real MP3, MP4 y recorte (carpeta Unicode)..." -ForegroundColor Cyan
+    # 5. Pruebas funcionales reales: MP3, MP4 y los 3 modos de recorte en carpeta Unicode
+    Write-Host "`n[5/8] Descargas reales: MP3, MP4 y 3 modos de recorte (carpeta Unicode)..." -ForegroundColor Cyan
 
     $mp3Dir = Join-Path $outputDir 'MP3_Español'
     $mp4Dir = Join-Path $outputDir 'MP4_Español'
-    $clipDir = Join-Path $outputDir 'Recorte_ç_ñ'
+    $clipDir = Join-Path $outputDir 'Recortes_ç_ñ'
     New-Item -ItemType Directory -Path $mp3Dir, $mp4Dir, $clipDir -Force | Out-Null
 
-    # 4a. MP3
+    # 5a. MP3
     Invoke-YtDlpTest -Label 'Descarga MP3' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
         '--newline', '--progress', '--no-simulate',
@@ -135,10 +193,10 @@ try {
     ) | Out-Null
     $mp3File = Get-ChildItem -LiteralPath $mp3Dir -Filter '*.mp3' | Select-Object -First 1
     if (-not $mp3File -or $mp3File.Length -le 0) { throw 'No se genero el archivo MP3.' }
-    $mp3Probe = & $ffprobe -v error -show_entries format=format_name,duration -of default=nw=1 $mp3File.FullName
-    Write-Host ("  [OK] MP3 generado: {0} ({1:N1} KB) | {2}" -f $mp3File.Name, ($mp3File.Length / 1KB), ($mp3Probe -join ', ')) -ForegroundColor Green
+    $mp3Dur = Get-MediaDurationSeconds $mp3File.FullName
+    Write-Host ("  [OK] MP3: {0} ({1:N1} KB, {2:N2} s)" -f $mp3File.Name, ($mp3File.Length / 1KB), $mp3Dur) -ForegroundColor Green
 
-    # 4b. MP4
+    # 5b. MP4
     Invoke-YtDlpTest -Label 'Descarga MP4' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
         '--newline', '--progress', '--no-simulate',
@@ -148,11 +206,11 @@ try {
     ) | Out-Null
     $mp4File = Get-ChildItem -LiteralPath $mp4Dir -Filter '*.mp4' | Select-Object -First 1
     if (-not $mp4File -or $mp4File.Length -le 0) { throw 'No se genero el archivo MP4.' }
-    $mp4Probe = & $ffprobe -v error -show_entries format=format_name,duration -of default=nw=1 $mp4File.FullName
-    Write-Host ("  [OK] MP4 generado: {0} ({1:N1} KB) | {2}" -f $mp4File.Name, ($mp4File.Length / 1KB), ($mp4Probe -join ', ')) -ForegroundColor Green
+    $mp4Dur = Get-MediaDurationSeconds $mp4File.FullName
+    Write-Host ("  [OK] MP4: {0} ({1:N1} KB, {2:N2} s)" -f $mp4File.Name, ($mp4File.Length / 1KB), $mp4Dur) -ForegroundColor Green
 
-    # 4c. Recorte (00:02 - 00:07)
-    Invoke-YtDlpTest -Label 'Recorte MP4' -YtArgs @(
+    # 5c. Recorte modo 1: inicio + fin (00:02 - 00:07 -> ~5s)
+    Invoke-YtDlpTest -Label 'Recorte inicio+fin' -YtArgs @(
         '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
         '--newline', '--progress', '--no-simulate',
         '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
@@ -160,17 +218,80 @@ try {
         '-o', (Join-Path $clipDir '%(title)s [00-02_00-07].%(ext)s'),
         $url1
     ) | Out-Null
-    $clipFile = Get-ChildItem -LiteralPath $clipDir -Filter '*[00-02_00-07]*.mp4' | Select-Object -First 1
-    if (-not $clipFile -or $clipFile.Length -le 0) { throw 'No se genero el archivo recortado con sufijo [00-02_00-07].' }
-    $clipDurationStr = (& $ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 $clipFile.FullName | Select-Object -First 1).Trim()
-    $clipDuration = [double]::Parse($clipDurationStr, [System.Globalization.CultureInfo]::InvariantCulture)
-    if ($clipDuration -lt 2.0 -or $clipDuration -gt 10.0) {
-        throw "Duracion inesperada del recorte: $clipDuration s (esperado ~5 s)."
-    }
-    Write-Host ("  [OK] Recorte generado: {0} (duracion: {1:N2} s)" -f $clipFile.Name, $clipDuration) -ForegroundColor Green
+    $clipBoth = Get-ChildItem -LiteralPath $clipDir -Filter '*[00-02_00-07]*.mp4' | Select-Object -First 1
+    if (-not $clipBoth -or $clipBoth.Length -le 0) { throw 'No se genero recorte inicio+fin.' }
+    $durBoth = Get-MediaDurationSeconds $clipBoth.FullName
+    if ($durBoth -lt 2.0 -or $durBoth -gt 9.0) { throw "Duracion inesperada inicio+fin: $durBoth s." }
+    Write-Host ("  [OK] Recorte inicio+fin: {0} ({1:N2} s)" -f $clipBoth.Name, $durBoth) -ForegroundColor Green
 
-    # 5. Descarga simultanea de 2 enlaces
-    Write-Host "`n[5/6] Probando descarga simultanea de 2 enlaces en paralelo..." -ForegroundColor Cyan
+    # 5d. Recorte modo 2: solo inicio (00:13 - inf -> ~6s)
+    Invoke-YtDlpTest -Label 'Recorte solo inicio' -YtArgs @(
+        '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--newline', '--progress', '--no-simulate',
+        '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
+        '--download-sections', '*00:13-inf', '--force-keyframes-at-cuts',
+        '-o', (Join-Path $clipDir '%(title)s [00-13_fin].%(ext)s'),
+        $url1
+    ) | Out-Null
+    $clipStartOnly = Get-ChildItem -LiteralPath $clipDir -Filter '*[00-13_fin]*.mp4' | Select-Object -First 1
+    if (-not $clipStartOnly -or $clipStartOnly.Length -le 0) { throw 'No se genero recorte solo inicio.' }
+    $durStartOnly = Get-MediaDurationSeconds $clipStartOnly.FullName
+    if ($durStartOnly -lt 2.0 -or $durStartOnly -gt 10.0) { throw "Duracion inesperada solo inicio: $durStartOnly s." }
+    Write-Host ("  [OK] Recorte solo inicio: {0} ({1:N2} s)" -f $clipStartOnly.Name, $durStartOnly) -ForegroundColor Green
+
+    # 5e. Recorte modo 3: solo fin (00:00 - 00:05 -> ~5s)
+    Invoke-YtDlpTest -Label 'Recorte solo fin' -YtArgs @(
+        '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $binDir,
+        '--newline', '--progress', '--no-simulate',
+        '-f', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4',
+        '--download-sections', '*00:00-00:05', '--force-keyframes-at-cuts',
+        '-o', (Join-Path $clipDir '%(title)s [00-00_00-05].%(ext)s'),
+        $url1
+    ) | Out-Null
+    $clipEndOnly = Get-ChildItem -LiteralPath $clipDir -Filter '*[00-00_00-05]*.mp4' | Select-Object -First 1
+    if (-not $clipEndOnly -or $clipEndOnly.Length -le 0) { throw 'No se genero recorte solo fin.' }
+    $durEndOnly = Get-MediaDurationSeconds $clipEndOnly.FullName
+    if ($durEndOnly -lt 2.0 -or $durEndOnly -gt 9.0) { throw "Duracion inesperada solo fin: $durEndOnly s." }
+    Write-Host ("  [OK] Recorte solo fin: {0} ({1:N2} s)" -f $clipEndOnly.Name, $durEndOnly) -ForegroundColor Green
+
+    # 6. Prueba de cancelacion en pleno recorte (0 procesos huerfanos y 0 archivos bloqueados)
+    Write-Host "`n[6/8] Probando cancelacion de recorte en curso (arbol de procesos y archivos)..." -ForegroundColor Cyan
+    $cancelDir = Join-Path $outputDir 'Cancelacion_Recorte'
+    New-Item -ItemType Directory -Path $cancelDir -Force | Out-Null
+
+    $cancelPsi = New-Object System.Diagnostics.ProcessStartInfo
+    $cancelPsi.FileName = $ytDlp
+    $cancelPsi.UseShellExecute = $false
+    $cancelPsi.RedirectStandardOutput = $true
+    $cancelPsi.RedirectStandardError = $true
+    $cancelPsi.CreateNoWindow = $true
+    $cancelPsi.WorkingDirectory = $cancelDir
+    $cancelPsi.Arguments = "--no-playlist --encoding utf-8 --ffmpeg-location `"$binDir`" --download-sections *00:00-00:15 --force-keyframes-at-cuts -o `"$(Join-Path $cancelDir '%(title)s [cancel].%(ext)s')`" $url1"
+
+    $cancelProc = [System.Diagnostics.Process]::Start($cancelPsi)
+    $null = $cancelProc.StandardOutput.ReadToEndAsync()
+    $null = $cancelProc.StandardError.ReadToEndAsync()
+    Start-Sleep -Milliseconds 1500
+    if (-not $cancelProc.HasExited) {
+        # Terminar arbol completo con taskkill /T /F (equivalente a Process.Kill(entireProcessTree: true) en .NET 10)
+        & taskkill /PID $cancelProc.Id /T /F 2>&1 | Out-Null
+        $cancelProc.WaitForExit(5000) | Out-Null
+    }
+    $cancelProc.Dispose()
+    Start-Sleep -Milliseconds 500
+
+    # Comprobar 0 procesos yt-dlp/ffmpeg ejecutandose desde $binDir
+    $lingering = @(Get-CimInstance Win32_Process -Filter "Name = 'yt-dlp.exe' OR Name = 'ffmpeg.exe'" |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($binDir, [System.StringComparison]::OrdinalIgnoreCase) })
+    if ($lingering.Count -gt 0) {
+        throw "Se detectaron procesos huerfanos tras cancelar recorte: $($lingering.Name -join ', ')"
+    }
+    # Comprobar que la carpeta temporal de cancelacion puede eliminarse inmediatamente (sin bloqueos)
+    Remove-Item -LiteralPath $cancelDir -Recurse -Force
+    Write-Host '  [OK] Cancelacion limpia: 0 procesos huerfanos (yt-dlp/ffmpeg) y 0 archivos bloqueados.' -ForegroundColor Green
+
+    # 7. Descarga simultanea de 2 enlaces
+    Write-Host "`n[7/8] Probando descarga simultanea de 2 enlaces en paralelo..." -ForegroundColor Cyan
     $parDir1 = Join-Path $outputDir 'Paralelo_1'
     $parDir2 = Join-Path $outputDir 'Paralelo_2'
     New-Item -ItemType Directory -Path $parDir1, $parDir2 -Force | Out-Null
@@ -212,8 +333,8 @@ try {
     }
     Write-Host ("  [OK] Descarga simultanea completada: '{0}' + '{1}'" -f $parFile1.Name, $parFile2.Name) -ForegroundColor Green
 
-    # 6. Verificar yt-dlp -U (sin winget ni admin)
-    Write-Host "`n[6/6] Verificando actualizacion interna (yt-dlp.exe -U)..." -ForegroundColor Cyan
+    # 8. Verificar yt-dlp -U y sandbox/run_sandbox.ps1 -GenerateOnly
+    Write-Host "`n[8/8] Verificando yt-dlp -U y generacion dinamica de Windows Sandbox..." -ForegroundColor Cyan
     $verBefore = (& $ytDlp --version | Select-Object -First 1).Trim()
     $updOut = & $ytDlp -U 2>&1
     $updCode = $LASTEXITCODE
@@ -223,7 +344,18 @@ try {
     }
     Write-Host ("  [OK] yt-dlp -U ejecutado correctamente (antes: {0}, despues: {1})" -f $verBefore, $verAfter) -ForegroundColor Green
 
-    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA PASARON CORRECTAMENTE ===" -ForegroundColor Green
+    $runSandboxScript = Join-Path $repoRoot 'sandbox\run_sandbox.ps1'
+    & powershell -ExecutionPolicy Bypass -File $runSandboxScript -GenerateOnly
+    if ($LASTEXITCODE -ne 0) {
+        throw 'sandbox/run_sandbox.ps1 -GenerateOnly fallo.'
+    }
+    $genWsb = Join-Path $repoRoot 'sandbox\verify_videodw.generated.wsb'
+    if (Test-Path -LiteralPath $genWsb) {
+        Remove-Item -LiteralPath $genWsb -Force
+    }
+    Write-Host '  [OK] sandbox/run_sandbox.ps1 genero y valido .wsb dinamico con rutas absolutas.' -ForegroundColor Green
+
+    Write-Host "`n=== TODAS LAS VERIFICACIONES DE QA v1.0.1 PASARON CORRECTAMENTE ===" -ForegroundColor Green
 }
 finally {
     if (-not $KeepTempFiles -and (Test-Path -LiteralPath $qaRoot)) {
