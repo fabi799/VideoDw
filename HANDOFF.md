@@ -5,10 +5,10 @@
 ## Resumen ejecutivo
 
 - **Proyecto:** VideoDw — aplicación de escritorio para Windows (C# / WPF sobre .NET 10) para descargar vídeos (MP4) y audio (MP3) de YouTube en un **único archivo portable `VideoDw.exe`**, sin instalador ni dependencias externas.
-- **Versión publicada:** `v1.2.1`
+- **Versión publicada:** `v1.2.2`
 - **Repositorio:** `https://github.com/fabi799/VideoDw`
-- **Release oficial:** `https://github.com/fabi799/VideoDw/releases/tag/v1.2.1`
-- **Rama principal:** `main` (tag `v1.2.1`)
+- **Release oficial:** `https://github.com/fabi799/VideoDw/releases/tag/v1.2.2`
+- **Rama principal:** `main` (tag `v1.2.2`)
 - **Fecha de verificación:** `2026-12-28`
 
 ---
@@ -21,7 +21,8 @@
 | `v1.0.1` | `GyanD` FFmpeg 9.1 essentials (una pasada), `YtDlpErrorClassifier`, Sandbox dinámico | `168.757.905 bytes` (`160,94 MB`) |
 | `v1.1.0` | `Deno 2.9.10` embebido (fix 403), selector `HH : MM : SS`, tema carbón/esmeralda | `211.579.568 bytes` (`201,78 MB`) |
 | `v1.2.0` | Selector de calidad MP4/MP3 persistente, reglas `-S res,ext:mp4:m4a` y badges por tarea | `211.584.061 bytes` (`201,78 MB`) |
-| **`v1.2.1`** | **Hotfix UI: visualización limpia de `QualityOption.Label` en `DarkComboBox` y foco esmeralda sin borde punteado** | **`211.584.094 bytes` (`201,78 MB`)** |
+| `v1.2.1` | Hotfix UI: visualización limpia de `QualityOption.Label` en `DarkComboBox` y foco esmeralda sin borde punteado | `211.584.094 bytes` (`201,78 MB`) |
+| **`v1.2.2`** | **Etiqueta de calidad al final del nombre (`[1080p]`, `[480p]`, `[320k]`, `[Máxima]`) para descargar el mismo vídeo en varias calidades** | **`211.584.134 bytes` (`201,78 MB`)** |
 
 ---
 
@@ -45,7 +46,7 @@
 ## Checklist de verificación y métricas reales (`v1.2.0`)
 
 - [x] **Compilación Release Single-File (`scripts/build_release.ps1`):** `0` errores, `0` advertencias; `dist/` contiene exclusivamente `VideoDw.exe` y `SHA256SUMS.txt`.
-- [x] **Pruebas unitarias xUnit (`dotnet test VideoDw.sln -c Release`):** **80/80 superadas** (`0` fallos, `0` omitidas, `279 ms`).
+- [x] **Pruebas unitarias xUnit (`dotnet test VideoDw.sln -c Release`):** **81/81 superadas** (`0` fallos, `0` omitidas, `541 ms`).
 - [x] **QA funcional completo (`scripts/qa_verify.ps1`):** **8/8 fases superadas** en entorno aislado (`PATH` mínimo, `LOCALAPPDATA` y `DENO_DIR` temporales, carpeta Unicode `Español_ç_ñ`):
   - Extracción autocontenida de los 4 binarios (`yt-dlp`, `ffmpeg`, `ffprobe`, `deno`) vía `dist\VideoDw.exe --extract-only`: **OK** (`5,68 s`)
   - **Smoke test real de la GUI WPF compilada** (`dist\VideoDw.exe` en modo normal): `DarkEmeraldTheme.xaml`, `TimeInputControl` y nuevo selector de Calidad abiertos sin errores XAML/recursos y cerrados limpiamente con código `0`: **OK**
@@ -61,7 +62,7 @@
 - [x] **Auditoría de portabilidad:** **0 rutas absolutas locales y 0 secretos** en todos los archivos versionados.
 - [~] **Ejecución interactiva de `WindowsSandbox.exe`:** la característica opcional no está habilitada en este equipo de compilación; `sandbox/run_sandbox.ps1` queda validado con `-GenerateOnly` y listo para ejecutarse en cualquier Windows Pro/Enterprise con Sandbox activado.
 
-### Versiones exactas y artefacto verificado (`v1.2.1`)
+### Versiones exactas y artefacto verificado (`v1.2.2`)
 
 - **.NET SDK:** `10.0.404` (`net10.0` / `net10.0-windows`)
 - **`yt-dlp.exe` embebido:** `2026.12.12` (SHA-256: `4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6`, `22,58 MB`)
@@ -69,8 +70,8 @@
 - **`ffprobe.exe` embebido:** `9.1-essentials_build-www.gyan.dev` (`GyanD/codexffmpeg` win64 estático essentials, `105,26 MB`)
 - **`deno.exe` embebido:** `deno 2.9.10 (stable, release, x86_64-pc-windows-msvc)` (`denoland/deno`, `96,47 MB`)
 - **Artefacto final `dist/VideoDw.exe`:**
-  - **Tamaño exacto:** `211.584.094 bytes` (`201,78 MB`)
-  - **SHA-256:** `c58d3220644fa0946016e408106bcca510deb33577a17fded36f973317754b09`
+  - **Tamaño exacto:** `211.584.134 bytes` (`201,78 MB`)
+  - **SHA-256:** `9cadb6d951bb95072321819796ef38bc003932d9dbb21f90f8c94f76768a2f8c`
 
 ---
 

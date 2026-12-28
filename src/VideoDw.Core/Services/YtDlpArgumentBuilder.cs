@@ -70,6 +70,10 @@ public static class YtDlpArgumentBuilder
             ]);
         }
 
+        var qualityTag = request.Format == DownloadFormat.Mp3
+            ? request.AudioQuality.ToShortBadge()
+            : request.VideoQuality.ToShortBadge();
+
         string outputTemplate;
         if (request.TimeRange is { IsEmpty: false } range)
         {
@@ -79,13 +83,13 @@ public static class YtDlpArgumentBuilder
 
             outputTemplate = Path.Combine(
                 request.OutputDirectory,
-                $"%(title)s [{range.ToFilenameSuffix()}].%(ext)s");
+                $"%(title)s [{range.ToFilenameSuffix()}] [{qualityTag}].%(ext)s");
         }
         else
         {
             outputTemplate = Path.Combine(
                 request.OutputDirectory,
-                "%(title)s.%(ext)s");
+                $"%(title)s [{qualityTag}].%(ext)s");
         }
 
         args.Add("-o");

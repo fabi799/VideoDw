@@ -7,13 +7,14 @@ namespace VideoDw.Tests;
 public sealed class YtDlpArgumentBuilderTests
 {
     [Theory]
-    [InlineData(AudioQuality.BestVbr, "0")]
-    [InlineData(AudioQuality.Kbps320, "320K")]
-    [InlineData(AudioQuality.Kbps192, "192K")]
-    [InlineData(AudioQuality.Kbps128, "128K")]
-    public void BuildArguments_Mp3AllQualities_MatchesExactFlagsAndUnicodePaths(
+    [InlineData(AudioQuality.BestVbr, "0", "Máxima")]
+    [InlineData(AudioQuality.Kbps320, "320K", "320k")]
+    [InlineData(AudioQuality.Kbps192, "192K", "192k")]
+    [InlineData(AudioQuality.Kbps128, "128K", "128k")]
+    public void BuildArguments_Mp3AllQualities_MatchesExactFlagsAndFilenameTag(
         AudioQuality audioQuality,
-        string expectedQualityArg)
+        string expectedQualityArg,
+        string expectedFilenameTag)
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Música Español_ç_ñ", "Vídeos con espacios");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin_Español_ç");
@@ -39,12 +40,12 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Contains("--progress", args);
         Assert.Contains("--no-simulate", args);
         Assert.DoesNotContain("--download-sections", args);
-        Assert.Equal(Path.Combine(outDir, "%(title)s.%(ext)s"), args[IndexOf(args, "-o") + 1]);
+        Assert.Equal(Path.Combine(outDir, $"%(title)s [{expectedFilenameTag}].%(ext)s"), args[IndexOf(args, "-o") + 1]);
         Assert.Equal(request.Url, args[^1]);
     }
 
     [Fact]
-    public void BuildArguments_Mp4BestQuality_UsesUnboundedBestWithMp4Preference()
+    public void BuildArguments_Mp4BestQuality_UsesUnboundedBestWithMp4PreferenceAndFilenameTag()
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Descargas_MP4");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin");
@@ -60,19 +61,21 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
         Assert.Equal("res,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal("mp4", args[IndexOf(args, "--merge-output-format") + 1]);
+        Assert.Equal(Path.Combine(outDir, "%(title)s [Máxima].%(ext)s"), args[IndexOf(args, "-o") + 1]);
         Assert.DoesNotContain("-x", args);
         Assert.DoesNotContain("--download-sections", args);
     }
 
     [Theory]
-    [InlineData(VideoQuality.P2160, 2160)]
-    [InlineData(VideoQuality.P1440, 1440)]
-    [InlineData(VideoQuality.P1080, 1080)]
-    [InlineData(VideoQuality.P720, 720)]
-    [InlineData(VideoQuality.P480, 480)]
-    public void BuildArguments_Mp4CappedQualities_UsesExactHeightLimitAndSort(
+    [InlineData(VideoQuality.P2160, 2160, "4K")]
+    [InlineData(VideoQuality.P1440, 1440, "1440p")]
+    [InlineData(VideoQuality.P1080, 1080, "1080p")]
+    [InlineData(VideoQuality.P720, 720, "720p")]
+    [InlineData(VideoQuality.P480, 480, "480p")]
+    public void BuildArguments_Mp4CappedQualities_UsesExactHeightLimitSortAndFilenameTag(
         VideoQuality videoQuality,
-        int expectedHeight)
+        int expectedHeight,
+        string expectedFilenameTag)
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Descargas_MP4_Español");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin_ç");
@@ -87,15 +90,32 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Equal($"bv*[height<={expectedHeight}]+ba/b[height<={expectedHeight}]/b", args[IndexOf(args, "-f") + 1]);
         Assert.Equal($"res:{expectedHeight},ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal("mp4", args[IndexOf(args, "--merge-output-format") + 1]);
+        Assert.Equal(Path.Combine(outDir, $"%(title)s [{expectedFilenameTag}].%(ext)s"), args[IndexOf(args, "-o") + 1]);
         Assert.Contains("--no-js-runtimes", args);
         Assert.Equal($"deno:{Path.Combine(binDir, "deno.exe")}", args[IndexOf(args, "--js-runtimes") + 1]);
+    }
+
+    [Fact]
+    public void BuildArguments_SameVideoDifferentQualities_ProduceDistinctOutputTemplates()
+    {
+        var outDir = Path.Combine(Path.GetTempPath(), "Misma_Carpeta");
+        var binDir = Path.Combine(Path.GetTempPath(), "Bin");
+        const string url = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+
+        var mp4High = YtDlpArgumentBuilder.BuildArguments(new DownloadRequest(url, DownloadFormat.Mp4, outDir, VideoQuality: VideoQuality.P1080), binDir);
+        var mp4Low = YtDlpArgumentBuilder.BuildArguments(new DownloadRequest(url, DownloadFormat.Mp4, outDir, VideoQuality: VideoQuality.P480), binDir);
+        var mp3High = YtDlpArgumentBuilder.BuildArguments(new DownloadRequest(url, DownloadFormat.Mp3, outDir, AudioQuality: AudioQuality.Kbps320), binDir);
+        var mp3Low = YtDlpArgumentBuilder.BuildArguments(new DownloadRequest(url, DownloadFormat.Mp3, outDir, AudioQuality: AudioQuality.Kbps128), binDir);
+
+        Assert.NotEqual(mp4High[IndexOf(mp4High, "-o") + 1], mp4Low[IndexOf(mp4Low, "-o") + 1]);
+        Assert.NotEqual(mp3High[IndexOf(mp3High, "-o") + 1], mp3Low[IndexOf(mp3Low, "-o") + 1]);
     }
 
     [Theory]
     [InlineData(80, 165, "*01:20-02:45", "01-20_02-45")]
     [InlineData(75, null, "*01:15-inf", "01-15_fin")]
     [InlineData(null, 45, "*00:00-00:45", "00-00_00-45")]
-    public void BuildArguments_WithClipRangesAndQuality_AddsSectionKeyframesAndValidWindowsSuffix(
+    public void BuildArguments_WithClipRangesAndQuality_AddsSectionKeyframesAndQualitySuffix(
         int? startSec,
         int? endSec,
         string expectedSection,
@@ -120,7 +140,7 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Equal(expectedSection, args[IndexOf(args, "--download-sections") + 1]);
         Assert.Contains("--force-keyframes-at-cuts", args);
         Assert.Equal(
-            Path.Combine(outDir, $"%(title)s [{expectedSuffix}].%(ext)s"),
+            Path.Combine(outDir, $"%(title)s [{expectedSuffix}] [1080p].%(ext)s"),
             args[IndexOf(args, "-o") + 1]);
 
         var invalidFileChars = Path.GetInvalidFileNameChars();
@@ -147,7 +167,7 @@ public sealed class YtDlpArgumentBuilderTests
         Assert.Equal("*01:02:03-01:05:10", args[IndexOf(args, "--download-sections") + 1]);
         Assert.Contains("--force-keyframes-at-cuts", args);
         Assert.Equal(
-            Path.Combine(outDir, "%(title)s [01-02-03_01-05-10].%(ext)s"),
+            Path.Combine(outDir, "%(title)s [01-02-03_01-05-10] [320k].%(ext)s"),
             args[IndexOf(args, "-o") + 1]);
     }
 
