@@ -18,15 +18,19 @@ public sealed class YtDlpArgumentBuilderTests
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Música Español_ç_ñ", "Vídeos con espacios");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin_Español_ç");
+        var tempDir = Path.Combine(Path.GetTempPath(), "Tmp_Español_ç", "task123");
         var request = new DownloadRequest(
             "https://www.youtube.com/watch?v=jNQXAC9IVRw",
             DownloadFormat.Mp3,
             outDir,
             AudioQuality: audioQuality);
 
-        var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
+        var args = YtDlpArgumentBuilder.BuildArguments(request, binDir, tempDir);
 
         Assert.Contains("--no-playlist", args);
+        Assert.Equal("150", args[IndexOf(args, "--trim-filenames") + 1]);
+        Assert.Equal("!is_live", args[IndexOf(args, "--match-filter") + 1]);
+        Assert.Equal($"temp:{tempDir}", args[IndexOf(args, "--paths") + 1]);
         Assert.Contains("-x", args);
         Assert.Equal("mp3", args[IndexOf(args, "--audio-format") + 1]);
         Assert.Equal(expectedQualityArg, args[IndexOf(args, "--audio-quality") + 1]);
@@ -45,7 +49,7 @@ public sealed class YtDlpArgumentBuilderTests
     }
 
     [Fact]
-    public void BuildArguments_Mp4BestQuality_UsesUnboundedBestWithMp4PreferenceAndFilenameTag()
+    public void BuildArguments_Mp4BestQuality_UsesShortsSafeSortWithH264AacPreference()
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Descargas_MP4");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin");
@@ -58,12 +62,15 @@ public sealed class YtDlpArgumentBuilderTests
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
 
         Assert.Contains("--no-playlist", args);
+        Assert.Equal("150", args[IndexOf(args, "--trim-filenames") + 1]);
+        Assert.Equal("!is_live", args[IndexOf(args, "--match-filter") + 1]);
         Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
-        Assert.Equal("res,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
+        Assert.Equal("res,vcodec:h264,acodec:aac,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal("mp4", args[IndexOf(args, "--merge-output-format") + 1]);
         Assert.Equal(Path.Combine(outDir, "%(title)s [Máxima].%(ext)s"), args[IndexOf(args, "-o") + 1]);
         Assert.DoesNotContain("-x", args);
         Assert.DoesNotContain("--download-sections", args);
+        Assert.DoesNotContain("--paths", args);
     }
 
     [Theory]
@@ -72,24 +79,26 @@ public sealed class YtDlpArgumentBuilderTests
     [InlineData(VideoQuality.P1080, 1080, "1080p")]
     [InlineData(VideoQuality.P720, 720, "720p")]
     [InlineData(VideoQuality.P480, 480, "480p")]
-    public void BuildArguments_Mp4CappedQualities_UsesExactHeightLimitSortAndFilenameTag(
+    public void BuildArguments_Mp4CappedQualities_UsesShortSideSortForShortsAndWindowsCodecs(
         VideoQuality videoQuality,
         int expectedHeight,
         string expectedFilenameTag)
     {
         var outDir = Path.Combine(Path.GetTempPath(), "Descargas_MP4_Español");
         var binDir = Path.Combine(Path.GetTempPath(), "Bin_ç");
+        var tempDir = Path.Combine(Path.GetTempPath(), "Tmp_ç", "job1");
         var request = new DownloadRequest(
-            "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+            "https://www.youtube.com/shorts/abc123XYZ",
             DownloadFormat.Mp4,
             outDir,
             VideoQuality: videoQuality);
 
-        var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
+        var args = YtDlpArgumentBuilder.BuildArguments(request, binDir, tempDir);
 
-        Assert.Equal($"bv*[height<={expectedHeight}]+ba/b[height<={expectedHeight}]/b", args[IndexOf(args, "-f") + 1]);
-        Assert.Equal($"res:{expectedHeight},ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
+        Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
+        Assert.Equal($"res:{expectedHeight},vcodec:h264,acodec:aac,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal("mp4", args[IndexOf(args, "--merge-output-format") + 1]);
+        Assert.Equal($"temp:{tempDir}", args[IndexOf(args, "--paths") + 1]);
         Assert.Equal(Path.Combine(outDir, $"%(title)s [{expectedFilenameTag}].%(ext)s"), args[IndexOf(args, "-o") + 1]);
         Assert.Contains("--no-js-runtimes", args);
         Assert.Equal($"deno:{Path.Combine(binDir, "deno.exe")}", args[IndexOf(args, "--js-runtimes") + 1]);
@@ -135,8 +144,8 @@ public sealed class YtDlpArgumentBuilderTests
 
         var args = YtDlpArgumentBuilder.BuildArguments(request, binDir);
 
-        Assert.Equal("bv*[height<=1080]+ba/b[height<=1080]/b", args[IndexOf(args, "-f") + 1]);
-        Assert.Equal("res:1080,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
+        Assert.Equal("bv*+ba/b", args[IndexOf(args, "-f") + 1]);
+        Assert.Equal("res:1080,vcodec:h264,acodec:aac,ext:mp4:m4a", args[IndexOf(args, "-S") + 1]);
         Assert.Equal(expectedSection, args[IndexOf(args, "--download-sections") + 1]);
         Assert.Contains("--force-keyframes-at-cuts", args);
         Assert.Equal(

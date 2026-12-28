@@ -62,6 +62,42 @@ public sealed class SettingsAndExtractorTests : IDisposable
     }
 
     [Fact]
+    public void SettingsService_InvalidEnumValues_FallsBackToBestWhilePreservingOtherSettings()
+    {
+        var path = Path.Combine(_tempRoot, "invalid_enum.json");
+        var unicodeDir = Path.Combine(_tempRoot, "YouTube_Valid_ñ");
+        var json = $$"""
+        {
+          "OutputDirectory": {{JsonSerializer.Serialize(unicodeDir)}},
+          "MaxConcurrency": 4,
+          "VideoQuality": "Ultra99K",
+          "AudioQuality": 99999
+        }
+        """;
+        File.WriteAllText(path, json, Encoding.UTF8);
+
+        var svc = new SettingsService(path);
+        var loaded = svc.Load();
+
+        Assert.Equal(unicodeDir, loaded.OutputDirectory);
+        Assert.Equal(4, loaded.MaxConcurrency);
+        Assert.Equal(VideoQuality.Best, loaded.VideoQuality);
+        Assert.Equal(AudioQuality.BestVbr, loaded.AudioQuality);
+    }
+
+    [Fact]
+    public void TempDirectoryManager_CreatesDeletesAndCleansStaleDirectories()
+    {
+        var tmpRoot = Path.Combine(_tempRoot, "tmp_root");
+        var staleDir = TempDirectoryManager.CreateTaskTempDirectory(Guid.NewGuid(), tmpRoot);
+        File.WriteAllText(Path.Combine(staleDir, "leftover.part"), "partial");
+
+        Assert.True(Directory.Exists(staleDir));
+        TempDirectoryManager.CleanupStaleDirectories(tmpRoot);
+        Assert.False(Directory.Exists(staleDir));
+    }
+
+    [Fact]
     public void SettingsService_CorruptJson_FallsBackToDefaults()
     {
         var path = Path.Combine(_tempRoot, "broken.json");

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using VideoDw.Core.Services;
 using Xunit;
 
@@ -6,6 +7,8 @@ namespace VideoDw.Tests;
 public sealed class YtDlpErrorClassifierTests
 {
     [Theory]
+    [InlineData("[download] Live Stream Title does not pass filter (!is_live), skipping ..", YtDlpErrorCategory.LiveStreamActive)]
+    [InlineData("ERROR: [WinError 5] Access is denied: 'yt-dlp.exe'", YtDlpErrorCategory.AccessDeniedOrAntivirus)]
     [InlineData("ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video", YtDlpErrorCategory.PrivateOrDeleted)]
     [InlineData("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader", YtDlpErrorCategory.PrivateOrDeleted)]
     [InlineData("ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate", YtDlpErrorCategory.AgeOrLoginRequired)]
@@ -35,6 +38,29 @@ public sealed class YtDlpErrorClassifierTests
 
         Assert.Equal(YtDlpErrorCategory.ExtractorOrFormatError, classified.Category);
         Assert.Contains("Actualizar yt-dlp", classified.RecommendedAction, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Classify_LiveStreamFilterRejection_ReturnsExactSpanishMessage()
+    {
+        var classified = YtDlpErrorClassifier.Classify(
+            "[download] Evento en directo does not pass filter (!is_live), skipping ..",
+            exitCode: 0);
+
+        Assert.Equal(YtDlpErrorCategory.LiveStreamActive, classified.Category);
+        Assert.Contains("directo en emisión", classified.ToDisplayMessage(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ClassifyException_UnauthorizedAccessAndWin32_ReturnsAntivirusGuidance()
+    {
+        var unauth = YtDlpErrorClassifier.ClassifyException(new UnauthorizedAccessException("Access denied"));
+        var win32 = YtDlpErrorClassifier.ClassifyException(new Win32Exception(5, "Access is denied"));
+
+        Assert.Equal(YtDlpErrorCategory.AccessDeniedOrAntivirus, unauth.Category);
+        Assert.Equal(YtDlpErrorCategory.AccessDeniedOrAntivirus, win32.Category);
+        Assert.Contains("antivirus", unauth.ToDisplayMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("antivirus", win32.ToDisplayMessage(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
