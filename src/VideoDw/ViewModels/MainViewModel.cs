@@ -394,8 +394,12 @@ public sealed class MainViewModel : ObservableObject
                 AppendLog($"[init] {msg}");
             });
 
-            // Run hashing and decompression strictly off the WPF UI thread
-            _binaries = await Task.Run(() => _binaryExtractor.EnsureExtractedAsync(progress));
+            // Clean stale orphaned temp directories and extract binaries off the WPF UI thread
+            _binaries = await Task.Run(async () =>
+            {
+                TempDirectoryManager.CleanupStaleDirectories();
+                return await _binaryExtractor.EnsureExtractedAsync(progress);
+            });
             AppendLog($"[init] Binarios listos en: {_binaries.BinDirectory}");
 
             YtDlpVersion = await YtDlpUpdater.GetVersionAsync(_binaries.YtDlpPath);
@@ -404,7 +408,10 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusBanner = $"Error preparando binarios: {ex.Message}";
+            var classified = YtDlpErrorClassifier.ClassifyException(ex);
+            StatusBanner = classified.Category == YtDlpErrorCategory.AccessDeniedOrAntivirus
+                ? classified.ToDisplayMessage()
+                : $"Error preparando binarios: {ex.Message}";
             AppendLog($"[error] {ex}");
         }
         finally
@@ -432,6 +439,14 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        var purePlaylists = urls.Where(UrlParser.IsPurePlaylistUrl).ToList();
+        var videoUrls = urls.Where(u => !UrlParser.IsPurePlaylistUrl(u)).ToList();
+        if (videoUrls.Count == 0)
+        {
+            ValidationError = "VideoDw solo descarga vídeos individuales, no listas de reproducción completas (/playlist?list=...). Pega el enlace de un vídeo.";
+            return;
+        }
+
         TimeRange? range = null;
         if (IsClipEnabled)
         {
@@ -455,7 +470,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        foreach (var url in urls)
+        foreach (var url in videoUrls)
         {
             var req = new DownloadRequest(
                 url,
@@ -466,6 +481,13 @@ public sealed class MainViewModel : ObservableObject
                 SelectedAudioQuality);
             var item = new DownloadItemViewModel(req, CancelItem, RetryItem, RemoveItem, () => IsLogExpanded = true);
             Downloads.Insert(0, item);
+        }
+
+        if (purePlaylists.Count > 0)
+        {
+            StatusBanner = purePlaylists.Count == 1
+                ? "Se omitió 1 enlace de playlist completa (VideoDw solo descarga vídeos individuales)."
+                : $"Se omitieron {purePlaylists.Count} enlaces de playlists completas (VideoDw solo descarga vídeos individuales).";
         }
 
         UrlsInput = string.Empty;
@@ -520,17 +542,27 @@ public sealed class MainViewModel : ObservableObject
         var cts = item.Cancellation!;
         var errorLines = new List<string>();
         var errorLinesLock = new object();
+        var rejectedByLiveFilter = false;
+        string? taskTempDir = null;
 
         try
         {
             SettingsService.EnsureOutputDirectoryExists(item.Request.OutputDirectory);
-            var args = YtDlpArgumentBuilder.BuildArguments(item.Request, binaries.BinDirectory);
+            taskTempDir = TempDirectoryManager.CreateTaskTempDirectory(item.Id);
+            var args = YtDlpArgumentBuilder.BuildArguments(item.Request, binaries.BinDirectory, taskTempDir);
             AppendLog($"[yt-dlp] Iniciando ({item.FormatBadge}): {item.Url}");
 
             void HandleLine(string line, bool isError)
             {
                 AppendLog(line);
-                if (isError && !string.IsNullOrWhiteSpace(line))
+                var isFilterReject = !string.IsNullOrWhiteSpace(line) &&
+                                     line.Contains("does not pass filter", StringComparison.OrdinalIgnoreCase);
+                if (isFilterReject)
+                {
+                    rejectedByLiveFilter = true;
+                }
+
+                if ((isError || isFilterReject) && !string.IsNullOrWhiteSpace(line))
                 {
                     lock (errorLinesLock)
                     {
@@ -605,14 +637,7 @@ public sealed class MainViewModel : ObservableObject
                 {
                     item.Status = DownloadStatus.Canceled;
                 }
-                else if (result.ExitCode == 0)
-                {
-                    item.Progress = 100;
-                    item.SpeedText = string.Empty;
-                    item.EtaText = string.Empty;
-                    item.Status = DownloadStatus.Completed;
-                }
-                else
+                else if (rejectedByLiveFilter || result.ExitCode != 0)
                 {
                     List<string> snapshot;
                     lock (errorLinesLock)
@@ -624,20 +649,31 @@ public sealed class MainViewModel : ObservableObject
                     item.ErrorMessage = classified.ToDisplayMessage();
                     item.Status = DownloadStatus.Error;
                 }
+                else
+                {
+                    item.Progress = 100;
+                    item.SpeedText = string.Empty;
+                    item.EtaText = string.Empty;
+                    item.Status = DownloadStatus.Completed;
+                }
             });
         }
         catch (Exception ex)
         {
             AppendLog($"[error] {ex.Message}");
+            var classified = YtDlpErrorClassifier.ClassifyException(ex);
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 item.IsIndeterminate = false;
-                item.ErrorMessage = ex.Message;
+                item.ErrorMessage = classified.Category == YtDlpErrorCategory.AccessDeniedOrAntivirus
+                    ? classified.ToDisplayMessage()
+                    : ex.Message;
                 item.Status = DownloadStatus.Error;
             });
         }
         finally
         {
+            TempDirectoryManager.TryDeleteDirectory(taskTempDir);
             cts.Dispose();
             item.Cancellation = null;
             lock (_queueLock)
@@ -779,7 +815,10 @@ public sealed class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AppendLog($"[yt-dlp -U] Error: {ex.Message}");
-            StatusBanner = $"Error al actualizar yt-dlp: {ex.Message}";
+            var classified = YtDlpErrorClassifier.ClassifyException(ex);
+            StatusBanner = classified.Category == YtDlpErrorCategory.AccessDeniedOrAntivirus
+                ? classified.ToDisplayMessage()
+                : $"Error al actualizar yt-dlp: {ex.Message}";
         }
         finally
         {

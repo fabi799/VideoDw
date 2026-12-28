@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 namespace VideoDw.Core.Services;
 
 public enum YtDlpErrorCategory
@@ -8,6 +10,8 @@ public enum YtDlpErrorCategory
     InvalidUrl,
     NetworkError,
     ExtractorOrFormatError,
+    LiveStreamActive,
+    AccessDeniedOrAntivirus,
     Unknown
 }
 
@@ -24,6 +28,30 @@ public sealed record ClassifiedYtDlpError(
 
 public static class YtDlpErrorClassifier
 {
+    public static ClassifiedYtDlpError ClassifyException(Exception ex)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+
+        var current = ex;
+        while (current is not null)
+        {
+            if (current is UnauthorizedAccessException || current is Win32Exception)
+            {
+                return BuildAccessDeniedOrAntivirus();
+            }
+
+            if (current is FileNotFoundException fnf &&
+                ContainsAny(fnf.Message + " " + fnf.FileName, "yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe", @"VideoDw\bin"))
+            {
+                return BuildAccessDeniedOrAntivirus();
+            }
+
+            current = current.InnerException;
+        }
+
+        return Classify(ex.Message, exitCode: -1);
+    }
+
     public static ClassifiedYtDlpError Classify(string? errorText, int exitCode = 1)
     {
         if (string.IsNullOrWhiteSpace(errorText))
@@ -40,6 +68,32 @@ public static class YtDlpErrorClassifier
         if (string.IsNullOrWhiteSpace(combined))
         {
             return BuildUnknown(exitCode);
+        }
+
+        // 0. Live stream rejected by --match-filter "!is_live" or live event not finished
+        if (ContainsAny(combined,
+            "does not pass filter",
+            "!is_live",
+            "This live event will begin",
+            "live stream recording is not available",
+            "Premieres in"))
+        {
+            return new ClassifiedYtDlpError(
+                YtDlpErrorCategory.LiveStreamActive,
+                "Este vídeo es un directo en emisión.",
+                "Espera a que termine para descargarlo.");
+        }
+
+        // 0b. Antivirus / Access denied on binaries or output path
+        if (ContainsAny(combined,
+            "Access is denied",
+            "Acceso denegado",
+            "WinError 5",
+            "PermissionError",
+            "virus or potentially unwanted",
+            "The operation did not complete successfully because the file contains a virus"))
+        {
+            return BuildAccessDeniedOrAntivirus();
         }
 
         // 1. Age restriction / login / bot / members-only
@@ -147,6 +201,12 @@ public static class YtDlpErrorClassifier
 
         return BuildUnknown(exitCode);
     }
+
+    private static ClassifiedYtDlpError BuildAccessDeniedOrAntivirus() =>
+        new(
+            YtDlpErrorCategory.AccessDeniedOrAntivirus,
+            "Acceso denegado o binario bloqueado/eliminado por el antivirus en %LOCALAPPDATA%\\VideoDw\\bin.",
+            "Añade una exclusión en tu antivirus y reinicia VideoDw para restaurar los binarios.");
 
     private static ClassifiedYtDlpError BuildUnknown(int exitCode) =>
         new(

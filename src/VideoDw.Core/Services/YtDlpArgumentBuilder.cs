@@ -8,7 +8,10 @@ public static class YtDlpArgumentBuilder
     public const string TitlePrefix = "VIDEODW_TITLE|";
     public const string FilePrefix = "VIDEODW_FILE|";
 
-    public static IReadOnlyList<string> BuildArguments(DownloadRequest request, string ffmpegDirectory)
+    public static IReadOnlyList<string> BuildArguments(
+        DownloadRequest request,
+        string ffmpegDirectory,
+        string? tempDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Url))
@@ -32,6 +35,8 @@ public static class YtDlpArgumentBuilder
         {
             "--no-playlist",
             "--encoding", "utf-8",
+            "--trim-filenames", "150",
+            "--match-filter", "!is_live",
             "--ffmpeg-location", ffmpegDirectory,
             "--no-js-runtimes",
             "--js-runtimes", $"deno:{denoPath}",
@@ -42,6 +47,12 @@ public static class YtDlpArgumentBuilder
             "--print", $"before_dl:{TitlePrefix}%(title)s",
             "--print", $"after_move:{FilePrefix}%(filepath)s"
         };
+
+        if (!string.IsNullOrWhiteSpace(tempDirectory))
+        {
+            args.Add("--paths");
+            args.Add($"temp:{tempDirectory}");
+        }
 
         if (request.Format == DownloadFormat.Mp3)
         {
@@ -56,8 +67,8 @@ public static class YtDlpArgumentBuilder
         else if (request.VideoQuality.GetMaxHeight() is int maxHeight)
         {
             args.AddRange([
-                "-f", $"bv*[height<={maxHeight}]+ba/b[height<={maxHeight}]/b",
-                "-S", $"res:{maxHeight},ext:mp4:m4a",
+                "-f", "bv*+ba/b",
+                "-S", $"res:{maxHeight},vcodec:h264,acodec:aac,ext:mp4:m4a",
                 "--merge-output-format", "mp4"
             ]);
         }
@@ -65,7 +76,7 @@ public static class YtDlpArgumentBuilder
         {
             args.AddRange([
                 "-f", "bv*+ba/b",
-                "-S", "res,ext:mp4:m4a",
+                "-S", "res,vcodec:h264,acodec:aac,ext:mp4:m4a",
                 "--merge-output-format", "mp4"
             ]);
         }

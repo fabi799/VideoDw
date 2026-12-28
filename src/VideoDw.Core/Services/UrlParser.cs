@@ -64,4 +64,53 @@ public static class UrlParser
                 uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
                !string.IsNullOrWhiteSpace(uri.Host);
     }
+
+    public static bool IsPurePlaylistUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        var host = uri.Host.ToLowerInvariant();
+        if (host != "youtube.com" &&
+            host != "www.youtube.com" &&
+            host != "m.youtube.com" &&
+            host != "music.youtube.com")
+        {
+            return false;
+        }
+
+        var path = uri.AbsolutePath.TrimEnd('/');
+        if (!path.Equals("/playlist", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var query = uri.Query.TrimStart('?');
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return false;
+        }
+
+        var hasList = false;
+        var hasVideo = false;
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eqIdx = pair.IndexOf('=');
+            var key = eqIdx >= 0 ? pair[..eqIdx] : pair;
+            var val = eqIdx >= 0 ? pair[(eqIdx + 1)..] : string.Empty;
+
+            if (key.Equals("list", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(val))
+            {
+                hasList = true;
+            }
+            else if (key.Equals("v", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(val))
+            {
+                hasVideo = true;
+            }
+        }
+
+        return hasList && !hasVideo;
+    }
 }
