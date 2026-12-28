@@ -5,10 +5,10 @@
 ## Resumen ejecutivo
 
 - **Proyecto:** VideoDw — aplicación de escritorio para Windows (C# / WPF sobre .NET 10) para descargar vídeos (MP4) y audio (MP3) de YouTube en un **único archivo portable `VideoDw.exe`**, sin instalador ni dependencias externas.
-- **Versión publicada:** `v1.2.0`
+- **Versión publicada:** `v1.2.1`
 - **Repositorio:** `https://github.com/fabi799/VideoDw`
-- **Release oficial:** `https://github.com/fabi799/VideoDw/releases/tag/v1.2.0`
-- **Rama principal:** `main` (tag `v1.2.0`)
+- **Release oficial:** `https://github.com/fabi799/VideoDw/releases/tag/v1.2.1`
+- **Rama principal:** `main` (tag `v1.2.1`)
 - **Fecha de verificación:** `2026-12-28`
 
 ---
@@ -20,7 +20,8 @@
 | `v1.0.0` | Release inicial (`yt-dlp` + `yt-dlp/FFmpeg-Builds` completo `.gz`) | `225.337.798 bytes` (`214,90 MB`) |
 | `v1.0.1` | `GyanD` FFmpeg 9.1 essentials (una pasada), `YtDlpErrorClassifier`, Sandbox dinámico | `168.757.905 bytes` (`160,94 MB`) |
 | `v1.1.0` | `Deno 2.9.10` embebido (fix 403), selector `HH : MM : SS`, tema carbón/esmeralda | `211.579.568 bytes` (`201,78 MB`) |
-| **`v1.2.0`** | **Selector de calidad MP4/MP3 persistente, reglas `-S res,ext:mp4:m4a` y badges por tarea** | **`211.584.061 bytes` (`201,78 MB`)** |
+| `v1.2.0` | Selector de calidad MP4/MP3 persistente, reglas `-S res,ext:mp4:m4a` y badges por tarea | `211.584.061 bytes` (`201,78 MB`) |
+| **`v1.2.1`** | **Hotfix UI: visualización limpia de `QualityOption.Label` en `DarkComboBox` y foco esmeralda sin borde punteado** | **`211.584.094 bytes` (`201,78 MB`)** |
 
 ---
 
@@ -60,7 +61,7 @@
 - [x] **Auditoría de portabilidad:** **0 rutas absolutas locales y 0 secretos** en todos los archivos versionados.
 - [~] **Ejecución interactiva de `WindowsSandbox.exe`:** la característica opcional no está habilitada en este equipo de compilación; `sandbox/run_sandbox.ps1` queda validado con `-GenerateOnly` y listo para ejecutarse en cualquier Windows Pro/Enterprise con Sandbox activado.
 
-### Versiones exactas y artefacto verificado (`v1.2.0`)
+### Versiones exactas y artefacto verificado (`v1.2.1`)
 
 - **.NET SDK:** `10.0.404` (`net10.0` / `net10.0-windows`)
 - **`yt-dlp.exe` embebido:** `2026.12.12` (SHA-256: `4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6`, `22,58 MB`)
@@ -68,8 +69,8 @@
 - **`ffprobe.exe` embebido:** `9.1-essentials_build-www.gyan.dev` (`GyanD/codexffmpeg` win64 estático essentials, `105,26 MB`)
 - **`deno.exe` embebido:** `deno 2.9.10 (stable, release, x86_64-pc-windows-msvc)` (`denoland/deno`, `96,47 MB`)
 - **Artefacto final `dist/VideoDw.exe`:**
-  - **Tamaño exacto:** `211.584.061 bytes` (`201,78 MB`)
-  - **SHA-256:** `c75d56e3654ab5e6d5e3501604e03589a86d406f44beb93982bbbabaf2fdbb2f`
+  - **Tamaño exacto:** `211.584.094 bytes` (`201,78 MB`)
+  - **SHA-256:** `c58d3220644fa0946016e408106bcca510deb33577a17fded36f973317754b09`
 
 ---
 

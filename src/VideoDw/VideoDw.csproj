@@ -8,9 +8,9 @@
 
     <AssemblyName>VideoDw</AssemblyName>
     <RootNamespace>VideoDw</RootNamespace>
-    <Version>1.2.0</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
+    <Version>1.2.1</Version>
+    <AssemblyVersion>1.2.1.0</AssemblyVersion>
+    <FileVersion>1.2.1.0</FileVersion>
     <Product>VideoDw</Product>
     <Description>Descargador portable de vídeos y audio de YouTube</Description>
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>

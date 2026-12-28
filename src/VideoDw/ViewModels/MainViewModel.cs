@@ -13,7 +13,10 @@ namespace VideoDw.ViewModels;
 public sealed record QualityOption(
     string Label,
     VideoQuality? VideoQuality = null,
-    AudioQuality? AudioQuality = null);
+    AudioQuality? AudioQuality = null)
+{
+    public override string ToString() => Label;
+}
 
 public sealed class MainViewModel : ObservableObject
 {
