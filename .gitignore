@@ -20,6 +20,7 @@ src/VideoDw/EmbeddedBinaries/
 yt-dlp.exe
 ffmpeg.exe
 ffprobe.exe
+deno.exe
 
 # Logs, temp files, generated sandbox files, and secrets
 *.tmp

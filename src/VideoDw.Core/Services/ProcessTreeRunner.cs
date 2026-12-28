@@ -35,6 +35,7 @@ public static class ProcessTreeRunner
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
         startInfo.Environment["PYTHONUTF8"] = "1";
         startInfo.Environment["LANG"] = "C.UTF-8";
+        startInfo.Environment["DENO_DIR"] = GetDenoCacheDirectory();
 
         foreach (var arg in arguments)
         {
@@ -79,6 +80,16 @@ public static class ProcessTreeRunner
 
         await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
         return new ProcessRunResult(process.ExitCode, Canceled: false);
+    }
+
+    private static string GetDenoCacheDirectory()
+    {
+        var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if (string.IsNullOrWhiteSpace(localAppData))
+        {
+            localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        }
+        return Path.Combine(localAppData, "VideoDw", "deno-cache");
     }
 
     private static async Task ReadStreamLinesAsync(StreamReader reader, Action<string>? onLine)

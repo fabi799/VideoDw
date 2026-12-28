@@ -3,9 +3,9 @@
 .SYNOPSIS
     Prepara el entorno de desarrollo de VideoDw: comprueba prerrequisitos
     (.NET SDK, PowerShell, Git) y descarga con verificacion SHA-256 las
-    versiones oficiales estaticas win-x64 de yt-dlp.exe (yt-dlp/yt-dlp) y
-    ffmpeg.exe + ffprobe.exe (GyanD/codexffmpeg essentials), empaquetandolas
-    en src/VideoDw/EmbeddedBinaries/ para su incrustacion.
+    versiones oficiales estaticas win-x64 de yt-dlp.exe (yt-dlp/yt-dlp),
+    ffmpeg.exe + ffprobe.exe (GyanD/codexffmpeg essentials) y deno.exe (denoland/deno),
+    empaquetandolas en src/VideoDw/EmbeddedBinaries/ para su incrustacion.
 #>
 [CmdletBinding()]
 param(
@@ -50,7 +50,7 @@ Write-Host ("  [OK] PowerShell: " + $PSVersionTable.PSVersion.ToString()) -Foreg
 
 # Comprobar si ya existen binarios empaquetados
 $suffix = if ($UseGZip) { '.gz' } else { '' }
-$expectedFiles = @("yt-dlp.exe$suffix", "ffmpeg.exe$suffix", "ffprobe.exe$suffix", 'binaries-manifest.json')
+$expectedFiles = @("yt-dlp.exe$suffix", "ffmpeg.exe$suffix", "ffprobe.exe$suffix", "deno.exe$suffix", 'binaries-manifest.json')
 $allPresent = $true
 foreach ($f in $expectedFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $embedDir $f))) {
@@ -92,15 +92,16 @@ function Compress-FileGZip([string]$SourceFile, [string]$DestFile) {
 
 function Invoke-DownloadFile([string]$Url, [string]$Destination) {
     Write-Host "  Descargando: $Url"
-    $headers = @{ 'User-Agent' = 'VideoDw-Bootstrap/1.0.1' }
+    $headers = @{ 'User-Agent' = 'VideoDw-Bootstrap/1.1.0' }
     Invoke-WebRequest -Uri $Url -OutFile $Destination -Headers $headers -UseBasicParsing
 }
 
 try {
-    $apiHeaders = @{ 'User-Agent' = 'VideoDw-Bootstrap/1.0.1' }
+    $apiHeaders = @{ 'User-Agent' = 'VideoDw-Bootstrap/1.1.0' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
 
     # 2. Descargar y verificar yt-dlp.exe oficial
-    Write-Host "`n[1/2] Obteniendo ultima release oficial de yt-dlp..." -ForegroundColor Cyan
+    Write-Host "`n[1/3] Obteniendo ultima release oficial de yt-dlp..." -ForegroundColor Cyan
     $ytRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest' -Headers $apiHeaders
     $ytExeAsset = $ytRelease.assets | Where-Object { $_.name -eq 'yt-dlp.exe' } | Select-Object -First 1
     $ytSumAsset = $ytRelease.assets | Where-Object { $_.name -eq 'SHA2-256SUMS' } | Select-Object -First 1
@@ -130,7 +131,7 @@ try {
     Write-Host "  [OK] yt-dlp.exe verificado (SHA-256: $actualYtHash)" -ForegroundColor Green
 
     # 3. Descargar y verificar FFmpeg essentials oficial de GyanD (GyanD/codexffmpeg)
-    Write-Host "`n[2/2] Obteniendo ultima build estatica essentials win64 de FFmpeg (GyanD/codexffmpeg)..." -ForegroundColor Cyan
+    Write-Host "`n[2/3] Obteniendo ultima build estatica essentials win64 de FFmpeg (GyanD/codexffmpeg)..." -ForegroundColor Cyan
     $ffRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/GyanD/codexffmpeg/releases/latest' -Headers $apiHeaders
     $ffZipAsset = $ffRelease.assets | Where-Object { $_.name -like 'ffmpeg-*-essentials_build.zip' } | Select-Object -First 1
     if (-not $ffZipAsset) {
@@ -161,8 +162,6 @@ try {
     }
     Write-Host "  [OK] $($ffZipAsset.name) verificado (SHA-256: $actualFfHash)" -ForegroundColor Green
 
-    # Extraer unicamente ffmpeg.exe y ffprobe.exe
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $ffmpegExePath = Join-Path $tempDir 'ffmpeg.exe'
     $ffprobeExePath = Join-Path $tempDir 'ffprobe.exe'
     $zip = [System.IO.Compression.ZipFile]::OpenRead($ffZipPath)
@@ -183,22 +182,79 @@ try {
         throw 'No se pudieron extraer ffmpeg.exe y ffprobe.exe desde el paquete zip.'
     }
 
+    # 4. Descargar y verificar Deno oficial win64 (denoland/deno) para retos JS de YouTube
+    Write-Host "`n[3/3] Obteniendo ultima release oficial de Deno win64 (denoland/deno)..." -ForegroundColor Cyan
+    $denoRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/denoland/deno/releases/latest' -Headers $apiHeaders
+    $denoZipAsset = $denoRelease.assets | Where-Object { $_.name -eq 'deno-x86_64-pc-windows-msvc.zip' } | Select-Object -First 1
+    if (-not $denoZipAsset) {
+        throw 'No se encontro deno-x86_64-pc-windows-msvc.zip en la ultima release de denoland/deno.'
+    }
+
+    $expectedDenoHash = $null
+    if ($denoZipAsset.PSObject.Properties.Name -contains 'digest' -and $denoZipAsset.digest -match '^sha256:([0-9a-fA-F]{64})$') {
+        $expectedDenoHash = $Matches[1].ToLowerInvariant()
+        Write-Host "  Checksum oficial obtenido del digest de GitHub Releases ($($denoZipAsset.name))."
+    } else {
+        $denoSumAsset = $denoRelease.assets | Where-Object { $_.name -eq 'deno-x86_64-pc-windows-msvc.zip.sha256sum' } | Select-Object -First 1
+        if ($denoSumAsset) {
+            $denoSumPath = Join-Path $tempDir 'deno.sha256sum'
+            Invoke-DownloadFile -Url $denoSumAsset.browser_download_url -Destination $denoSumPath
+            $sumText = (Get-Content -LiteralPath $denoSumPath -Raw).Trim()
+            if ($sumText -match '([0-9a-fA-F]{64})') {
+                $expectedDenoHash = $Matches[1].ToLowerInvariant()
+            }
+        }
+    }
+    if (-not $expectedDenoHash) {
+        throw 'No se pudo obtener el SHA-256 oficial de Deno.'
+    }
+
+    $denoZipPath = Join-Path $tempDir 'deno-win64.zip'
+    Invoke-DownloadFile -Url $denoZipAsset.browser_download_url -Destination $denoZipPath
+
+    $actualDenoHash = Get-FileSha256Lower $denoZipPath
+    if ($actualDenoHash -ne $expectedDenoHash) {
+        throw "Error de integridad en $($denoZipAsset.name). Esperado: $expectedDenoHash, Obtenido: $actualDenoHash"
+    }
+    Write-Host "  [OK] $($denoZipAsset.name) verificado (SHA-256: $actualDenoHash)" -ForegroundColor Green
+
+    $denoExePath = Join-Path $tempDir 'deno.exe'
+    $denoZip = [System.IO.Compression.ZipFile]::OpenRead($denoZipPath)
+    try {
+        foreach ($entry in $denoZip.Entries) {
+            if ($entry.Name -eq 'deno.exe') {
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $denoExePath, $true)
+                break
+            }
+        }
+    }
+    finally {
+        $denoZip.Dispose()
+    }
+
+    if (-not (Test-Path -LiteralPath $denoExePath)) {
+        throw 'No se pudo extraer deno.exe desde el paquete zip.'
+    }
+
     # Consultar versiones exactas
     $ytVersion = (& $ytExePath --version | Select-Object -First 1).Trim()
     $ffmpegVersion = (& $ffmpegExePath -version | Select-Object -First 1).Trim()
     $ffprobeVersion = (& $ffprobeExePath -version | Select-Object -First 1).Trim()
+    $denoVersion = (& $denoExePath --version | Select-Object -First 1).Trim()
 
     Write-Host "`nVersiones detectadas:" -ForegroundColor Cyan
     Write-Host "  yt-dlp : $ytVersion"
     Write-Host "  ffmpeg : $ffmpegVersion"
     Write-Host "  ffprobe: $ffprobeVersion"
+    Write-Host "  deno   : $denoVersion"
 
     $compressionMode = if ($UseGZip) { 'gzip' } else { 'none' }
     Write-Host "`nEmpaquetando binarios embebidos (modo: $compressionMode)..." -ForegroundColor Cyan
     $tools = @(
         @{ FileName = 'yt-dlp.exe';  Source = $ytExePath;      Version = $ytVersion },
         @{ FileName = 'ffmpeg.exe';  Source = $ffmpegExePath;  Version = $ffmpegVersion },
-        @{ FileName = 'ffprobe.exe'; Source = $ffprobeExePath; Version = $ffprobeVersion }
+        @{ FileName = 'ffprobe.exe'; Source = $ffprobeExePath; Version = $ffprobeVersion },
+        @{ FileName = 'deno.exe';    Source = $denoExePath;    Version = $denoVersion }
     )
 
     $manifestTools = New-Object System.Collections.Generic.List[object]

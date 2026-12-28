@@ -14,6 +14,7 @@ public sealed record ExtractedBinariesInfo(
     string YtDlpPath,
     string FfmpegPath,
     string FfprobePath,
+    string DenoPath,
     bool AnyExtracted);
 
 public sealed class BinaryExtractor
@@ -129,6 +130,7 @@ public sealed class BinaryExtractor
             YtDlpPath: Path.Combine(_binDirectory, "yt-dlp.exe"),
             FfmpegPath: Path.Combine(_binDirectory, "ffmpeg.exe"),
             FfprobePath: Path.Combine(_binDirectory, "ffprobe.exe"),
+            DenoPath: Path.Combine(_binDirectory, "deno.exe"),
             AnyExtracted: anyExtracted);
     }
 

@@ -26,11 +26,15 @@ public static class YtDlpArgumentBuilder
             throw new ArgumentException("La ruta de ffmpeg no puede estar vacía.", nameof(ffmpegDirectory));
         }
 
+        var denoPath = Path.Combine(ffmpegDirectory, "deno.exe");
+
         var args = new List<string>
         {
             "--no-playlist",
             "--encoding", "utf-8",
             "--ffmpeg-location", ffmpegDirectory,
+            "--no-js-runtimes",
+            "--js-runtimes", $"deno:{denoPath}",
             "--newline",
             "--progress",
             "--progress-template", $"download:{ProgressPrefix}%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
