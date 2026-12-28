@@ -1,0 +1,28 @@
+# .NET build artifacts
+bin/
+obj/
+dist/
+TestResults/
+*.user
+*.suo
+*.cache
+*.nupkg
+
+# IDE & editors
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Embedded binaries downloaded by scripts/bootstrap_dev.ps1
+src/VideoDw/EmbeddedBinaries/
+yt-dlp.exe
+ffmpeg.exe
+ffprobe.exe
+
+# Logs, temp files, and secrets
+*.tmp
+*.log
+.env
+.env.*
